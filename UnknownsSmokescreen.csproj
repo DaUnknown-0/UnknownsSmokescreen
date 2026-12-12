@@ -1,17 +1,24 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
         <TargetFramework>net6.0</TargetFramework>
-        <Version>1.0.0</Version>
-        <Description>Unknown's Smokescreen - stream protection for The Other Roles: while Streamer Mode is on, recording software sees Crewmate and no private team information.</Description>
+        <Version>1.0.0.1</Version>
+        <Description>Unknown's Smokescreen - stream protection for The Other Roles: a separate stream window shows a public view in which you are an ordinary Crewmate. Capture that window in OBS instead of the game.</Description>
         <Authors>DaUnknown-0</Authors>
-        <LangVersion>latest</LangVersion>
+        <!-- C# 10: the release CI builds with the .NET 6 SDK. -->
+        <LangVersion>10</LangVersion>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
         <PlatformTarget>AnyCPU</PlatformTarget>
         <Platforms>AnyCPU</Platforms>
         <AssemblyName>UnknownsSmokescreen</AssemblyName>
         <RootNamespace>UnknownsSmokescreen</RootNamespace>
+        <Nullable>disable</Nullable>
         <DebugType>none</DebugType>
+        <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+        <NoWarn>$(NoWarn);CS0618;CS8632</NoWarn>
     </PropertyGroup>
+
+    <!-- Sources: plugin, menu and wiring in the root folder, the public view in src\Masking, the stream window in
+         src\Output. All *.cs files are compiled (SDK default). -->
 
     <ItemGroup>
         <PackageReference Include="AmongUs.GameLibs.Steam" Version="2024.10.29" />
