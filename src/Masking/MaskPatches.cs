@@ -20,12 +20,29 @@ internal static class MaskPatches
         var h = new Harmony("com.daunknown.smokescreen.mask");
         foreach (var t in new[] { typeof(IntroSeen), typeof(IntroRole), typeof(IntroPlayer), typeof(IntroGone), typeof(EndScreenSeen),
                                   typeof(FlashSeen), typeof(ArrowSeen), typeof(ArrowUpdateSeen), typeof(KillOverlaySeen), typeof(SealSeen), typeof(SealsPublic),
-                                  typeof(ChatRpcSeen), typeof(ChatOwnSeen), typeof(ChatAdded), typeof(ChatNoteAdded) })
+                                  typeof(ChatRpcSeen), typeof(ChatOwnSeen), typeof(ChatAdded), typeof(ChatNoteAdded),
+                                  typeof(AnnouncementSeen) })
         {
             try { h.CreateClassProcessor(t).Patch(); }
-            catch (Exception e) { MaskLog.Warn($"Patch {t.Name} fehlgeschlagen: {e.Message}"); }
+            catch (Exception e)
+            {
+                MaskLog.Warn($"Patch {t.Name} fehlgeschlagen: {e.Message}");
+                if (t == typeof(AnnouncementSeen)) PatchNotes.HookFailed = true;
+            }
         }
     }
+}
+
+/// <summary>Ein Ankündigungsfenster bekommt Inhalt: merken, PatchNotes prüft, ob es Host Tools nennt.</summary>
+[HarmonyPatch]
+internal static class AnnouncementSeen
+{
+    static IEnumerable<MethodBase> TargetMethods()
+    {
+        yield return AccessTools.Method(typeof(AnnouncementPopUp), nameof(AnnouncementPopUp.CreateAnnouncementList));
+        yield return AccessTools.Method(typeof(AnnouncementPopUp), nameof(AnnouncementPopUp.UpdateAnnouncementText));
+    }
+    static void Postfix(AnnouncementPopUp __instance) => PatchNotes.Saw(__instance);
 }
 
 [HarmonyPatch]

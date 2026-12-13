@@ -37,6 +37,16 @@ internal static class TorAccess
     private static readonly Type settingsHud = Lookup("TheOtherRoles.HudManagerUpdate");
     private static FieldInfo fSettingsTexts = Field(settingsHud, "settingsTMPs");
     private static FieldInfo fSummaryText = Field(settingsHud, "summaryTMP");
+    private static readonly Type buttonsType = Lookup("TheOtherRoles.HudManagerStartPatch");
+    private static FieldInfo fGarlicButton = Field(buttonsType, "garlicButton");
+
+    /// <summary>Der Garlic-Knopf: jeder lebende Spieler hat ihn, solange Knoblauch aktiv ist und er noch keinen gelegt
+    /// hat, unabhängig von der Rolle. Er darf deshalb öffentlich bleiben. Fehlt das Ziel, ist er null (Knopf fehlt
+    /// dann öffentlich wie bisher).</summary>
+    internal static CustomButton GarlicButton()
+    {
+        try { return fGarlicButton?.GetValue(null) as CustomButton; } catch { return null; }
+    }
 
     /// <summary>Texte von TORs Einstellungs- und Zusammenfassungsliste im Spiel (öffentliche Wahrheit). Fehlt das Ziel,
     /// gilt nichts als Einstellungstext: die Liste fehlt dann öffentlich mit (dicht).</summary>

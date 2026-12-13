@@ -20,13 +20,13 @@ Das Stream-Fenster liegt hinter dem Spiel und hat dieselbe Auflösung wie das Sp
 - **Namen:** alle weiß, ohne Herz der Lovers, ohne (G), (M), (J) der Mafia, ohne § und $. Der Zusatz (L) oder (D) im Meeting bleibt, den sieht jeder.
 - **Rolle:** über dem eigenen Kopf, im Meeting und im Intro steht "Crewmate" in der Farbe der Crew.
 - **Taskliste:** beginnt mit "Crewmate: Find the Impostors". Zeilen für Rolle, Modifier und Lovers fehlen, und der Kasten hat die Größe der öffentlichen Liste.
-- **Knöpfe:** nur Use, Report und Pet. Kill, Vent, Sabotage und alle Rollenknöpfe fehlen samt Abklingzeit und Ladungen.
+- **Knöpfe:** nur Use, Report und Pet, dazu der Garlic-Knopf, den bei aktivem Knoblauch jeder hat. Kill, Vent, Sabotage und alle Rollenknöpfe fehlen samt Abklingzeit und Ladungen.
 - **Karte:** blau wie bei der Crew, ohne Sabotage-Knöpfe. Eine Admin-Karte, die eine Rolle von unterwegs öffnet, fehlt ganz. An der Admin-Konsole bleibt sie, außer während des Hacks des Hackers (farbige Symbole).
 - **Meeting:** keine Guesser-Ziele, keine Swapper-Kästchen, anonyme Stimmen grau.
 - **Chat:** nur Nachrichten, die alle Spieler bekommen. Rollenmeldungen und Teamchats fehlen. Außerhalb des Meetings fehlt der Chat-Knopf, solange du lebst.
 - **Welt:** Pfeile, Markierungen, Umrisse und Objekte einzelner Rollen fehlen. Ein unsichtbarer Spieler, den nur dein Team als Schatten sieht, fehlt ganz.
 - **Töne:** Das Stream-Fenster trägt nur das Bild, den Ton nimmt OBS vom Spiel. Private Fähigkeitstöne von The Other Roles (Hack, Biss, Schild, Spur und weitere) spielt das Spiel deshalb nicht ab, solange das Stream-Fenster läuft, auch nicht für dich. Abschaltbar im Menü.
-- **Hauptmenü, Lobby und Endbildschirm** gehen unverändert in den Stream.
+- **Hauptmenü, Lobby und Endbildschirm** gehen unverändert in den Stream. Ausnahme: Patchnotes von "TOR - Host Tools" fehlen (Update-Ankündigung, "New in"-Tafel und Notizen im Mod Manager). Solange sie offen sind, fehlen dort auch andere Einblendungen, die Mods über das Bild legen.
 
 Im Zweifel bleibt der Stream dicht: Kann die Mod für ein Bild keine gültige öffentliche Fassung liefern, zeigt das Stream-Fenster ein graues Standbild mit dem Grund. Das echte Bild geht nie in das Stream-Fenster.
 

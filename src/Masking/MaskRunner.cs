@@ -3,7 +3,8 @@
 // Ablauf je Bild (WaitForEndOfFrame, also nachdem Unity das echte Bild fertig gezeichnet hat und bevor es
 // angezeigt wird):
 //   1. Lage bestimmen: außerhalb einer Runde (Hauptmenü, Lobby, Endbildschirm) wird das fertige Spielbild
-//      unverändert übernommen ("copy"). In jeder anderen Lage läuft der öffentliche Durchgang ("mask").
+//      unverändert übernommen ("copy"), außer es steht etwas Nicht-Öffentliches darauf (angemeldete Renderer,
+//      Patchnotes von Host Tools). Dann und in jeder anderen Lage läuft der öffentliche Durchgang ("mask").
 //   2. Öffentlicher Durchgang: die Regeln (Rules.cs) schalten über PassState Renderer ab und Zwillinge an,
 //      dann zeichnet eine eigene, sonst abgeschaltete Kamera jede Bildschirmkamera des Spiels in
 //      PublicFrame.Texture nach. Danach stellt PassState.Restore() in einem finally alles zurück.
@@ -98,7 +99,9 @@ public class MaskRunner : MonoBehaviour
         var rt = Target(w, h);
         if (rt == null) { Invalidate("keine textur"); return; }
 
-        if (Lage.IsSafeToCopy() && !PrivateRegistry.AnyDrawn())
+        bool safe = Lage.IsSafeToCopy();
+        bool patchNotes = PatchNotes.Scan(safe);
+        if (safe && !patchNotes && !PrivateRegistry.AnyDrawn())
         {
             Copy(rt);
             PublicFrame.Mode = "copy";

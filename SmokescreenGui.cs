@@ -65,9 +65,11 @@ public class SmokescreenGui : MonoBehaviour
     }
 
     /// <summary>Status line is wanted in this frame (only in the real game window, only while the public view is
-    /// drawn as "mask", see the file header).</summary>
+    /// drawn as "mask", see the file header). Not while "mask" is only there to leave patch notes out: the main menu
+    /// keeps looking as usual.</summary>
     private static bool StatusWanted =>
-        StreamController.Active && SmokescreenPlugin.StatusOverlay.Value && StreamController.LastMode == "mask";
+        StreamController.Active && SmokescreenPlugin.StatusOverlay.Value && StreamController.LastMode == "mask"
+        && !UnknownsSmokescreen.Masking.PatchNotes.Open;
 
     /// <summary>Windows 7 without desktop composition (Basic theme): a covered window has no surface of its own, so a
     /// window capture of the stream window reads the screen above it, which is the real game. The mod cannot prevent

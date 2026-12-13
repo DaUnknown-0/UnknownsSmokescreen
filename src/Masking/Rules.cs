@@ -65,6 +65,7 @@ internal static class Rules
 
         // Anmeldestelle für andere Mods (PublicFrame.RegisterPrivate): gilt in jeder Lage des Durchgangs.
         PrivateRegistry.Apply();
+        PatchNotes.Hide();
         if (Alive(Lage.Intro)) Intro(Lage.Intro);
         if (!haveLocal) return;
 
@@ -277,6 +278,8 @@ internal static class Rules
         // Erlaubnisliste für die Knopfleiste unten rechts: öffentlich bleiben nur die Knöpfe eines gewöhnlichen
         // Crewmates (Use, Report, Pet; als Geist dazu Spuken). Alles andere fehlt, auch Knöpfe, die erst andere
         // Mods anlegen (z. B. der zweite "AbilityButton" der Engineer-Basis bei Vent-Rollen, im Spiel belegt).
+        var garlic = ShowGarlic ? TorAccess.GarlicButton() : null;
+        IntPtr garlicGo = garlic != null && Alive(garlic.actionButton) ? garlic.actionButton.gameObject.Pointer : IntPtr.Zero;
         if (Alive(hud.UseButton))
         {
             var bar = hud.UseButton.transform.parent;
@@ -290,16 +293,19 @@ internal static class Rules
                 string n = child.name;
                 if (n == "UseButton" || n == "ReportButton" || n == "PetButton") continue;
                 if (ghost && n == "AbilityButton") continue;
+                if (child.gameObject.Pointer == garlicGo) continue;
                 Trees.Hide(child.gameObject);
             }
         }
-        // Alle TOR-Knöpfe (CustomButton), samt Abklingzeit, Ladungen und Beschriftung
+        // Alle TOR-Knöpfe (CustomButton), samt Abklingzeit, Ladungen und Beschriftung. Ausnahme Garlic: den hat jeder
+        // lebende Spieler bei aktivem Knoblauch, er verrät keine Rolle und fehlte sonst öffentlich immer.
         var buttons = CustomButton.buttons;
         if (buttons != null)
             for (int i = 0; i < buttons.Count; i++)
             {
                 var b = buttons[i];
-                if (b != null && Alive(b.actionButton)) Trees.Hide(b.actionButton.gameObject);
+                if (b == null || ReferenceEquals(b, garlic) || !Alive(b.actionButton)) continue;
+                Trees.Hide(b.actionButton.gameObject);
             }
 
         // Taskreiter und Taskliste
@@ -394,6 +400,8 @@ internal static class Rules
     internal static int KillOverlayCalls, killRootCount = int.MaxValue;
     internal static long killWindowUntil;
     private static readonly List<GameObject> killExtras = new();
+    /// <summary>Garlic-Knopf öffentlich zeigen (Standard). Nur für Vergleichstests abschaltbar.</summary>
+    internal static bool ShowGarlic = true;
 
     /// <summary>Nach einem Kill durch den lokalen Spieler: Objekte, die in den 5 s danach direkt am HUD entstehen
     /// (eigene Kill-Animationen anderer Mods), fehlen öffentlich, solange sie aktiv sind.</summary>
