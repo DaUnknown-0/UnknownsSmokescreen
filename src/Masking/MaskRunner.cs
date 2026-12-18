@@ -133,18 +133,20 @@ public class MaskRunner : MonoBehaviour
 
     private static RenderTexture Target(int w, int h)
     {
+        // Kantenglättung wie im Spiel, damit das nachgezeichnete Bild (mask) so scharf ist wie das echte.
+        int aa = QualitySettings.antiAliasing is 2 or 4 or 8 ? QualitySettings.antiAliasing : 1;
         var rt = PublicFrame.Texture;
-        if (PassState.Alive(rt) && rt.width == w && rt.height == h && rt.IsCreated()) return rt;
+        if (PassState.Alive(rt) && rt.width == w && rt.height == h && rt.antiAliasing == aa && rt.IsCreated()) return rt;
         if (PassState.Alive(rt)) { rt.Release(); Destroy(rt); }
         rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32)
         {
             name = "SmokescreenPublicFrame",
             hideFlags = HideFlags.HideAndDontSave,
-            antiAliasing = 1,
+            antiAliasing = aa,
         };
         if (!rt.Create()) { MaskLog.Warn($"RenderTexture {w}x{h} ließ sich nicht anlegen"); return null; }
         PublicFrame.Texture = rt;
-        MaskLog.Info($"Zieltextur {w}x{h}");
+        MaskLog.Info($"Zieltextur {w}x{h}, MSAA {aa}");
         return rt;
     }
 
@@ -153,7 +155,8 @@ public class MaskRunner : MonoBehaviour
     private void Copy(RenderTexture rt)
     {
         // Auf Direct3D liegt das Ergebnis von CaptureScreenshotIntoRenderTexture auf dem Kopf.
-        if (!SystemInfo.graphicsUVStartsAtTop) { ScreenCapture.CaptureScreenshotIntoRenderTexture(rt); return; }
+        bool flipNeeded = SystemInfo.graphicsUVStartsAtTop;
+        if (!flipNeeded && rt.antiAliasing <= 1) { ScreenCapture.CaptureScreenshotIntoRenderTexture(rt); return; }
         if (!PassState.Alive(flipTemp) || flipTemp.width != rt.width || flipTemp.height != rt.height)
         {
             if (PassState.Alive(flipTemp)) { flipTemp.Release(); Destroy(flipTemp); }
@@ -161,7 +164,8 @@ public class MaskRunner : MonoBehaviour
             flipTemp.Create();
         }
         ScreenCapture.CaptureScreenshotIntoRenderTexture(flipTemp);
-        Graphics.Blit(flipTemp, rt, new Vector2(1f, -1f), new Vector2(0f, 1f));
+        if (flipNeeded) Graphics.Blit(flipTemp, rt, new Vector2(1f, -1f), new Vector2(0f, 1f));
+        else Graphics.Blit(flipTemp, rt);
     }
 
     // ---- mask: Kamerastapel nachzeichnen ----------------------------------------------------------------------

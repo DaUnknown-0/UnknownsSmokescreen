@@ -21,7 +21,9 @@ internal sealed unsafe class StreamWindow
     internal const string Title = "Smokescreen Stream";
     private const uint WM_APP_SIZE = Win32.WM_APP + 1, WM_APP_REPAINT = Win32.WM_APP + 2, WM_APP_CLOSE = Win32.WM_APP + 3, WM_APP_DESTROY_TEST = Win32.WM_APP + 4, WM_APP_SHOW = Win32.WM_APP + 5;
     private const int TimerWatchdog = 1, TimerShow = 2;
-    private const uint Style = Win32.WS_OVERLAPPED | Win32.WS_CAPTION | Win32.WS_SYSMENU | Win32.WS_THICKFRAME | Win32.WS_MAXIMIZEBOX;
+    // Feste Größe (kein Rahmenziehen, kein Maximieren): die Bildfläche entspricht immer genau der Auflösung des
+    // Spiels, damit das Bild 1:1 per BitBlt hineingeht und nie per StretchBlt verkleinert oder vergrößert wird.
+    private const uint Style = Win32.WS_OVERLAPPED | Win32.WS_CAPTION | Win32.WS_SYSMENU;
     private const uint ExStyle = Win32.WS_EX_NOACTIVATE;
     /// <summary>Ein Bild gilt so lange als frisch. Danach zeigt das Fenster das Standbild.</summary>
     internal const long StaleMs = 1000;
@@ -35,7 +37,7 @@ internal sealed unsafe class StreamWindow
     private volatile bool closing;
     private volatile int mode;
     private long lastFrameTick;
-    private bool showingStill = true, userSized;
+    private bool showingStill = true;
     private int wantW, wantH;
     private readonly object gate = new();
     private byte[] memPixels, memSpare;
@@ -257,7 +259,7 @@ internal sealed unsafe class StreamWindow
                 Win32.PostQuitMessage(0);
                 return IntPtr.Zero;
             case Win32.WM_EXITSIZEMOVE:
-                userSized = true;
+                FitClient(h);
                 break;
             case Win32.WM_GETMINMAXINFO:
                 {
@@ -267,11 +269,7 @@ internal sealed unsafe class StreamWindow
                     return IntPtr.Zero;
                 }
             case WM_APP_SIZE:
-                if (!userSized)
-                {
-                    var o = OuterSize(Volatile.Read(ref wantW), Volatile.Read(ref wantH));
-                    Win32.SetWindowPos(h, IntPtr.Zero, 0, 0, o.w, o.h, Win32.SWP_NOMOVE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE);
-                }
+                FitClient(h);
                 return IntPtr.Zero;
             case WM_APP_REPAINT:
                 Win32.InvalidateRect(h, IntPtr.Zero, 0);
@@ -296,8 +294,27 @@ internal sealed unsafe class StreamWindow
     private bool Fresh() =>
         mode != (int)OutputMode.Still && Environment.TickCount64 - Interlocked.Read(ref lastFrameTick) < StaleMs;
 
+    // Bildfläche auf die Spielauflösung bringen, falls sie abweicht (Größenänderung durch Windows, etwa nach
+    // einem Monitor- oder DPI-Wechsel, oder ein Andocken per Win+Pfeil).
+    private void FitClient(IntPtr h)
+    {
+        int w = Volatile.Read(ref wantW), ht = Volatile.Read(ref wantH);
+        if (Win32.GetClientRect(h, out var rc) != 0 && rc.Right == w && rc.Bottom == ht) return;
+        if (w == refusedW && ht == refusedH) return; // Windows hat diese Größe schon einmal abgelehnt
+        var o = OuterSize(w, ht);
+        Win32.SetWindowPos(h, IntPtr.Zero, 0, 0, o.w, o.h, Win32.SWP_NOMOVE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE);
+        if (Win32.GetClientRect(h, out rc) != 0 && (rc.Right != w || rc.Bottom != ht))
+        {
+            refusedW = w; refusedH = ht;
+            log($"stream window: size {w}x{ht} refused by Windows, got {rc.Right}x{rc.Bottom} (frame is scaled)");
+        }
+        else refusedW = refusedH = 0;
+    }
+    private int refusedW, refusedH;
+
     private void Watchdog(IntPtr h)
     {
+        FitClient(h);
         bool fresh = Fresh();
         if (!fresh && !showingStill) Win32.InvalidateRect(h, IntPtr.Zero, 0);
         if (fresh && showingStill && mode == (int)OutputMode.Gpu) Volatile.Write(ref showingStill, false);

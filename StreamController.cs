@@ -134,9 +134,9 @@ public class StreamController : MonoBehaviour
         try
         {
             Output = new StreamOutput(s => SmokescreenPlugin.Logger.LogInfo(s), s => SmokescreenPlugin.Logger.LogWarning(s));
-            // At most 60 frames per second into the stream window: with a visible, composited desktop every GDI blit
-            // can wait for the compositor; 60/s halved those stalls in the measurement (OBS captures at most 60/s anyway).
-            Output.MaxFramesPerSecond = 60;
+            // Every game frame goes into the stream window (no cap of its own): the stream runs at the same frame rate
+            // as Among Us itself, whatever its VSync or frame limit is set to.
+            Output.MaxFramesPerSecond = 0;
             Output.PresentInvalid("starting");
         }
         catch (Exception e)

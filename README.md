@@ -47,7 +47,7 @@ Datei: `BepInEx/config/com.daunknown.smokescreen.cfg`. Die Einträge `Enabled` u
 
 ## Kosten und Ausfallwege
 
-Die öffentliche Fassung wird in jedem Bild zusätzlich gezeichnet. Gemessen sind rund 2 ms je Bild bei 1920 x 1080 im Fenster und rund 1 ms bei 2560 x 1440 randlos. Der Weg in das Stream-Fenster ist auf 60 Bilder je Sekunde begrenzt.
+Die öffentliche Fassung wird in jedem Bild zusätzlich gezeichnet. Gemessen sind rund 2 ms je Bild bei 1920 x 1080 im Fenster und rund 1 ms bei 2560 x 1440 randlos. Das Stream-Fenster übernimmt automatisch die Qualität des Spiels: seine Bildfläche hat immer genau die Auflösung von Among Us (das Fenster lässt sich nicht kleiner oder größer ziehen, ein Auflösungswechsel im Spiel zieht es mit), jedes Spielbild geht hinein, also mit derselben Bildrate wie im Spiel, und die Kantenglättung folgt der Grafikeinstellung des Spiels.
 
 Das Bild gelangt über die Grafikkarte in das Stream-Fenster (Direct3D 11). Fällt dieser Weg aus, wechselt die Mod auf einen Weg über den Hauptspeicher. Fällt auch der aus, bleibt das Standbild. Das Spiel läuft in jedem Fall weiter, das Log nennt den Grund.
 
