@@ -4,7 +4,7 @@ Lokaler Stream-Schutz für [The Other Roles](https://github.com/TheOtherRolesAU/
 
 Diese Mod steht in keiner Verbindung zu Innersloth LLC. Among Us und zugehörige Materialien gehören Innersloth LLC.
 
-> Stand 1.0.0.1 ist eine Testversion mit neuer Bauweise. Bis 1.0.0 zeigte das Spielfenster die Crew-Fassung und ein aufnahmegeschütztes Overlay die echte Rolle. Das hing am Aufnahmeschutz von Windows und an der Aufnahmeart in OBS. Jetzt ist es umgekehrt: Das Spiel bleibt, wie es ist, und der Stream bekommt ein eigenes Bild.
+> Seit 1.0.1 gilt die neue Bauweise auch im Full Release. Bis 1.0.0 zeigte das Spielfenster die Crew-Fassung und ein aufnahmegeschütztes Overlay die echte Rolle. Das hing am Aufnahmeschutz von Windows und an der Aufnahmeart in OBS. Jetzt ist es umgekehrt: Das Spiel bleibt, wie es ist, und der Stream bekommt ein eigenes Bild.
 
 ## Einrichten
 
@@ -13,7 +13,7 @@ Diese Mod steht in keiner Verbindung zu Innersloth LLC. Among Us und zugehörige
 3. In OBS eine **Fensteraufnahme** anlegen und das Fenster **"Smokescreen Stream"** wählen. Das Spielfenster selbst gehört nicht in die Szene.
 4. Vor dem ersten Stream eine kurze lokale Aufnahme machen und ansehen.
 
-Das Stream-Fenster liegt hinter dem Spiel und hat dieselbe Auflösung wie das Spielbild. Es folgt einem Wechsel der Auflösung. Der Knopf **Show stream window** im Menü holt es für fünf Sekunden nach vorn.
+Das Stream-Fenster liegt hinter dem Spiel und hat immer dieselbe Auflösung wie das Spielbild (siehe Kosten und Ausfallwege). Es folgt einem Wechsel der Auflösung. Der Knopf **Show stream window** im Menü holt es für fünf Sekunden nach vorn.
 
 ## Was die Zuschauer sehen
 
