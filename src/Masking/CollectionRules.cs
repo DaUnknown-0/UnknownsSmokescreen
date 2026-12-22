@@ -165,7 +165,7 @@ internal static class CollectionRules
             HideValue(v, 0);
         }
         if (stalkerCone == null) { if (Safe(stalkerOwner)) SelfCheck.Gap("UC Stalker.coneLight"); }
-        else if (stalkerCone.GetValue(null) is LightSource cone && PassState.Alive(cone) && cone.gameObject.activeInHierarchy)
+        else if (stalkerCone.GetValue(null) is LightSource cone && PassState.Alive(cone) && cone.IsInScene())
         {
             if (PassState.Alive(cone.lightChild)) Trees.Hide(cone.lightChild);
             Vision.ForceOwnShadow = true;
@@ -183,7 +183,7 @@ internal static class CollectionRules
         {
             case null: return;
             case GameObject go: Trees.Hide(go); return;
-            case Component c: if (PassState.Alive(c)) Trees.Hide(c.gameObject); return;
+            case Component c: Trees.Hide(c); return;
             case string: return;
             case IDictionary d:
                 foreach (var x in d.Values) HideValue(x, depth + 1);

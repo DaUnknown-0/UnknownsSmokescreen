@@ -71,11 +71,13 @@ public class StreamController : MonoBehaviour
             if (want != Active) SetActive(want);
             else if (Active && Output == null && Time.unscaledTime >= retryOutputAt) CreateOutput();
 
-            if (!SmokescreenGui.TakesKeys())
+            bool menu = Input.GetKeyDown(SmokescreenPlugin.MenuKey.Value), pause = Input.GetKeyDown(SmokescreenPlugin.PauseKey.Value),
+                close = SmokescreenGui.Open && Input.GetKeyDown(KeyCode.Escape);
+            if ((menu || pause || close) && !SmokescreenGui.TakesKeys())
             {
-                if (Input.GetKeyDown(SmokescreenPlugin.MenuKey.Value)) SmokescreenGui.Toggle();
-                else if (SmokescreenGui.Open && Input.GetKeyDown(KeyCode.Escape)) SmokescreenGui.Close();
-                if (Input.GetKeyDown(SmokescreenPlugin.PauseKey.Value)) TogglePause();
+                if (menu) SmokescreenGui.Toggle();
+                else if (close) SmokescreenGui.Close();
+                if (pause) TogglePause();
             }
 
             // Watchdog: if the public view stops reporting frames, the stream window gets the still image now

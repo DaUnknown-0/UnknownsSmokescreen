@@ -62,11 +62,15 @@ public static class PublicFrame
     /// denen eine solche Regel gebraucht würde, ist das Bild ungültig (State beginnt mit "lücke:").</summary>
     public static System.Collections.Generic.IReadOnlyList<string> MissingTargets => SelfCheck.Missing;
 
+    private static Action<RenderTexture, bool> listOf;
+    private static Delegate[] receivers;
+
     internal static void Raise()
     {
         var handler = Produced;
         if (handler == null) return;
-        foreach (Action<RenderTexture, bool> one in handler.GetInvocationList())
+        if (!ReferenceEquals(handler, listOf)) { listOf = handler; receivers = handler.GetInvocationList(); }
+        foreach (Action<RenderTexture, bool> one in receivers)
         {
             try { one(Texture, Valid); }
             catch (Exception e) { MaskLog.Warn("Empfänger von PublicFrame.Produced warf: " + e.Message); }

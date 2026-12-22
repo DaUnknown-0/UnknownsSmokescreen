@@ -53,7 +53,7 @@ internal static class Names
     private static (int done, int total) Tasks(PlayerControl p)
     {
         int done = 0, total = 0;
-        var tasks = p?.Data?.Tasks;
+        var tasks = p.Alive() ? p.Info()?.Tasks : null;
         if (tasks == null) return (0, 0);
         for (int i = 0; i < tasks.Count; i++)
         {
@@ -65,15 +65,24 @@ internal static class Names
         return (done, total);
     }
 
-    private static string TaskInfo(PlayerControl p)
+    private static string TaskInfo(int done, int total) => total > 0 ? $"<color=#FAD934FF>({done}/{total})</color>" : "";
+
+    private static (int done, int total) infoFor = (-1, -1), tabFor = (-1, -1);
+    private static string infoText, tabText;
+
+    internal static string CrewMeetingInfo(PlayerControl p)
     {
-        var (done, total) = Tasks(p);
-        return total > 0 ? $"<color=#FAD934FF>({done}/{total})</color>" : "";
+        var n = Tasks(p);
+        if (n != infoFor) { infoFor = n; infoText = $"{CrewInfo} {TaskInfo(n.done, n.total)}".Trim(); }
+        return infoText;
     }
 
-    internal static string CrewMeetingInfo(PlayerControl p) => $"{CrewInfo} {TaskInfo(p)}".Trim();
-
-    internal static string CrewTab(PlayerControl p) => $"Tasks {TaskInfo(p)}";
+    internal static string CrewTab(PlayerControl p)
+    {
+        var n = Tasks(p);
+        if (n != tabFor) { tabFor = n; tabText = $"Tasks {TaskInfo(n.done, n.total)}"; }
+        return tabText;
+    }
 
     /// <summary>Taskliste ohne Rollenzeilen (ImportantTextTask: Rolle, Modifier, Lovers, Impostor-Kopf "Fake
     /// Tasks"), dafür mit der Crewmate-Zeile oben.</summary>

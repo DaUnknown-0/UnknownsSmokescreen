@@ -58,7 +58,8 @@ public class SmokescreenGui : MonoBehaviour
     {
         try
         {
-            var hud = HudManager.Instance;
+            // _instance, not Instance: outside a game the getter builds an empty HudManager whose Update throws every frame
+            var hud = HudManager._instance;
             return !ReferenceEquals(hud, null) && hud.m_CachedPtr != IntPtr.Zero && hud.Chat != null && hud.Chat.IsOpenOrOpening;
         }
         catch { return false; }
@@ -88,7 +89,7 @@ public class SmokescreenGui : MonoBehaviour
         var i = instance;
         if (ReferenceEquals(i, null) || i.m_CachedPtr == IntPtr.Zero) return;
         bool want = Open || StatusWanted || CompositionWarning;
-        if (i.enabled != want) i.enabled = want;
+        i.SetEnabled(want);
     }
 
     // ---- Texte --------------------------------------------------------------------------------------------------

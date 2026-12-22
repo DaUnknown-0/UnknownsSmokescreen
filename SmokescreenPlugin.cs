@@ -37,7 +37,7 @@ public class SmokescreenPlugin : BasePlugin
 {
     public const string Guid = "com.daunknown.smokescreen";
     public const string Name = "Unknown's Smokescreen";
-    public const string Version = "1.0.1";
+    public const string Version = "1.0.1.1";
 
     internal static ManualLogSource Logger;
 
@@ -136,7 +136,7 @@ public class SmokescreenPlugin : BasePlugin
                 { "Version", System.Version.Parse(Version) },
                 { "RepositoryOwner", "DaUnknown-0" },
                 { "RepositoryName", "UnknownsSmokescreen" },
-                { "ButtonColor", new Color(0.62f, 0.66f, 0.72f) },
+                { "ButtonColor", new UnityEngine.Color(0.62f, 0.66f, 0.72f) },
                 { "RuntimeEnabled", true }
             };
             AppDomain.CurrentDomain.SetData($"ModManager.RegisteredMod.{Guid}", modData);
@@ -157,12 +157,13 @@ internal static class SmokescreenVersionLine
     [HarmonyPriority(Priority.Low)]
     public static void Postfix(PingTracker __instance)
     {
-        if (ReferenceEquals(__instance, null) || ReferenceEquals(__instance.text, null) || __instance.text.m_CachedPtr == IntPtr.Zero) return;
-        string text = __instance.text.text;
-        if (string.IsNullOrEmpty(text)) return;
+        if (ReferenceEquals(__instance, null)) return;
+        var label = __instance.text;
+        if (!label.Alive()) return;
+        string before = label.text;
+        if (string.IsNullOrEmpty(before)) return;
         UnknownsCollective.Contribute(SmokescreenPlugin.Guid, Line);
-        text = UnknownsCollective.Render(__instance.text, text);
-        if (!string.Equals(__instance.text.text, text, StringComparison.Ordinal))
-            __instance.text.text = text;
+        string text = UnknownsCollective.Render(label, before);
+        if (!string.Equals(before, text, StringComparison.Ordinal)) label.text = text;
     }
 }

@@ -20,6 +20,10 @@ internal static class Twins
         public TextMeshPro Copy;
         public Renderer CopyRenderer;
         public string Text;
+        public GameObject OriginalGo, CopyGo;
+        public Vector3 Pos, Scale;
+        public Quaternion Rot;
+        public bool Placed;
         public Color32 Rgb;
         public int UsedFrame;
     }
@@ -40,7 +44,7 @@ internal static class Twins
 
     private static Transform Root()
     {
-        int scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene().handle;
+        int scene = Engine.SceneHandle;
         if (!PassState.Alive(root) || rootScene != scene)
         {
             Clear();
@@ -85,8 +89,23 @@ internal static class Twins
 
     private static void Follow(Transform from, Transform to)
     {
-        to.SetPositionAndRotation(from.position, from.rotation);
-        to.localScale = from.lossyScale;
+        to.SetPos(from.Pos());
+        to.SetRot(from.Rot());
+        to.SetScale(from.WorldScale());
+    }
+
+    // Der Zwilling liegt unter einer eigenen Wurzel im Nullpunkt; außer hier bewegt ihn niemand.
+    private static void Follow(TextTwin twin)
+    {
+        var from = twin.Original;
+        Vector3 pos = from.Pos(), scale = from.transform.WorldScale();
+        Quaternion rot = from.Rot();
+        if (twin.Placed && pos.x == twin.Pos.x && pos.y == twin.Pos.y && pos.z == twin.Pos.z && scale.x == twin.Scale.x && scale.y == twin.Scale.y
+            && scale.z == twin.Scale.z && rot.x == twin.Rot.x && rot.y == twin.Rot.y && rot.z == twin.Rot.z && rot.w == twin.Rot.w) return;
+        twin.Pos = pos; twin.Scale = scale; twin.Rot = rot; twin.Placed = true;
+        twin.Copy.SetPos(pos);
+        twin.Copy.SetRot(rot);
+        twin.Copy.SetScale(scale);
     }
 
     private static readonly Dictionary<IntPtr, Renderer> renderers = new();
@@ -102,7 +121,7 @@ internal static class Twins
     /// <summary>Ist der Text im echten Bild überhaupt zu sehen?</summary>
     internal static bool Visible(TMP_Text t)
     {
-        if (!PassState.Alive(t) || !t.isActiveAndEnabled) return false;
+        if (!PassState.Alive(t) || !t.IsLive()) return false;
         return PassState.IsDrawn(RendererOf(t));
     }
 
@@ -113,21 +132,22 @@ internal static class Twins
         bool visible = Visible(original);
         if (!visible && !evenIfHidden) return;
         if (!visible) realText = "";
-        realText ??= original.text ?? "";
-        var color = original.color;
+        realText ??= Texts.Of(original);
+        var color = Texts.ColorOf(original);
         if (realText == publicText && Same(color, rgb)) return;
+        bool found = texts.TryGetValue(original.Pointer, out var twin) && PassState.Alive(twin.Copy);
         // Original samt Untermeshes (Ersatzschriften, z. B. Herz) im öffentlichen Durchgang aus
-        if (visible) Trees.Hide(original.gameObject);
+        if (visible) Trees.Hide(found ? twin.OriginalGo : original.gameObject);
         if (publicText.Length == 0) return;
 
-        if (!texts.TryGetValue(original.Pointer, out var twin) || !PassState.Alive(twin.Copy))
+        if (!found)
         {
             twin = Create(original);
             if (twin == null) return;
             texts[original.Pointer] = twin;
         }
         twin.UsedFrame = frame;
-        Follow(original.transform, twin.Copy.transform);
+        Follow(twin);
         Color32 want = new Color(rgb.r, rgb.g, rgb.b, color.a);
         if (twin.Text != publicText || !twin.Rgb.Equals(want))
         {
@@ -138,7 +158,7 @@ internal static class Twins
             twin.Copy.ForceMeshUpdate(false, false);
         }
         PassState.Show(twin.CopyRenderer);
-        foreach (var r in Trees.Of(twin.Copy.gameObject)) if (r.Pointer != twin.CopyRenderer.Pointer) PassState.Show(r);
+        foreach (var r in Trees.Of(twin.CopyGo)) if (r.Pointer != twin.CopyRenderer.Pointer) PassState.Show(r);
     }
 
     /// <summary>Die öffentliche Kopie zu <paramref name="original"/>, wenn in diesem Bild eine gezeigt wird.</summary>
@@ -151,8 +171,7 @@ internal static class Twins
     /// <summary>Die Kopie noch einmal an ihr Original setzen (nachdem der Durchgang dessen Lage verschoben hat).</summary>
     internal static void Refollow(TMP_Text original, int frame)
     {
-        var copy = CopyOf(original, frame);
-        if (copy != null) Follow(original.transform, copy.transform);
+        if (CopyOf(original, frame) is not null) Follow(texts[original.Pointer]);
     }
 
     private static bool Same(Color a, Color b) => Mathf.Abs(a.r - b.r) < 0.004f && Mathf.Abs(a.g - b.g) < 0.004f && Mathf.Abs(a.b - b.b) < 0.004f;
@@ -177,7 +196,7 @@ internal static class Twins
                 if (b != null && b.Pointer != tmp.Pointer) b.enabled = false;
             go.SetActive(true);
             tmp.enableVertexGradient = false;
-            var twin = new TextTwin { Original = original, Copy = tmp, CopyRenderer = tmp.GetComponent<Renderer>(), Text = null };
+            var twin = new TextTwin { Original = original, OriginalGo = original.gameObject, CopyGo = go, Copy = tmp, CopyRenderer = tmp.GetComponent<Renderer>(), Text = null };
             PassState.Park(twin.CopyRenderer);
             return twin;
         }
@@ -192,7 +211,7 @@ internal static class Twins
     /// Original). Für Flächen, deren Farbe die Rolle zeigt (Intro-Balken).</summary>
     internal static void Sprite(SpriteRenderer original, Color tint, int frame)
     {
-        if (!PassState.Alive(original) || !original.isVisible && !original.gameObject.activeInHierarchy) return;
+        if (!PassState.Alive(original) || !original.isVisible && !original.IsInScene()) return;
         if (!PassState.IsDrawn(original) || !original.gameObject.activeInHierarchy) return;
         if (!sprites.TryGetValue(original.Pointer, out var twin) || !PassState.Alive(twin.Copy))
         {

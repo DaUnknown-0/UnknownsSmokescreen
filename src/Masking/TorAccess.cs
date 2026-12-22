@@ -168,7 +168,7 @@ internal static class TorAccess
                 if (o is ActionButton b && Alive(b)) Trees.Hide(b.gameObject);
         // Verlauf "Player's Picks": die eigene Zeile ("You: <Rolle>") nennt die gewählte Rolle (RoleDraft.cs, Zeile 351).
         if (fDraftFeed.GetValue(null) is TMPro.TMP_Text feed && Alive(feed))
-            Twins.Text(feed, Names.DraftFeed(feed.text ?? ""), new Color(Rules.CrewIntro.r, Rules.CrewIntro.g, Rules.CrewIntro.b, feed.color.a), frame);
+            Twins.Text(feed, Names.DraftFeed(Texts.Of(feed)), new Color(Rules.CrewIntro.r, Rules.CrewIntro.g, Rules.CrewIntro.b, Texts.ColorOf(feed).a), frame);
     }
 
     private static readonly Il2CppSystem.Collections.Generic.List<GameObject> roots = new();

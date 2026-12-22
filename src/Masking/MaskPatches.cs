@@ -197,7 +197,7 @@ internal static class FlashSeen
     {
         try
         {
-            var hud = HudManager.Instance;
+            var hud = HudManager._instance;
             if (!PassState.Alive(hud) || !PassState.Alive(hud.KillButton)) return;
             string clone = hud.KillButton.cooldownTimerText.name + "(Clone)";
             var tr = hud.transform;
@@ -213,7 +213,7 @@ internal static class FlashSeen
     }
 }
 
-[HarmonyPatch(typeof(Arrow), MethodType.Constructor, new[] { typeof(Color) })]
+[HarmonyPatch(typeof(Arrow), MethodType.Constructor, new[] { typeof(UnityEngine.Color) })]
 internal static class ArrowSeen
 {
     static void Postfix(Arrow __instance) => Rules.SeeArrow(__instance);
@@ -260,7 +260,7 @@ internal static class KillOverlaySeen
                 Rules.killOverlayByMe = true;
                 // Andere Mods ersetzen die Animation teils durch eigene Objekte am HUD: alles, was danach am HUD neu
                 // entsteht, gehört öffentlich mit weg (Rules.KillExtras).
-                var hud = HudManager.Instance;
+                var hud = HudManager._instance;
                 if (PassState.Alive(hud))
                 {
                     Rules.killRootCount = hud.transform.childCount;

@@ -71,9 +71,9 @@ internal static class PrivateRegistry
     {
         if (renderers.Count == 0 && trees.Count == 0) return false;
         foreach (var r in renderers.Values)
-            if (PassState.Alive(r) && r.gameObject.activeInHierarchy && PassState.IsDrawn(r)) return true;
+            if (PassState.Alive(r) && r.IsInScene() && PassState.IsDrawn(r)) return true;
         foreach (var go in trees.Values)
-            if (PassState.Alive(go) && go.activeInHierarchy) return true;
+            if (PassState.Alive(go) && go.IsInScene()) return true;
         return false;
     }
 }

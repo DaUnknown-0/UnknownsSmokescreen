@@ -50,14 +50,56 @@ internal static class PatchNotes
         {
             if (!PassState.Alive(seen[i])) { seen.RemoveAt(i); continue; }
             var go = seen[i].gameObject;
-            if (go.activeInHierarchy && Mentions(go)) popups.Add(go);
+            if (go.IsInScene() && Mentions(go)) popups.Add(go);
         }
-        var card = GameObject.Find("UTSWhatsNew");
+        var card = Card.Shown();
         Open = popups.Count > 0
                || PassState.Alive(card) && Mentions(card)
-               || PassState.Alive(GameObject.Find("ModManagerUI")) && ManagerShowsNotes();
+               || PassState.Alive(Manager.Shown()) && ManagerShowsNotes();
         return Open;
     }
+
+    /// <summary>Eine der beiden Tafeln von Forgotten Fixes. GameObject.Find je Bild durchsucht die ganze Szene; die
+    /// Tafel steht aber in einem Feld ihrer Klasse, und nur diese Klasse legt ein Objekt mit dem Namen an. Lässt sich
+    /// das Feld nicht auflösen, wird weiter je Bild gesucht. Zur Sicherheit läuft die Suche auch sonst alle 30
+    /// Bilder.</summary>
+    private sealed class Panel
+    {
+        private readonly string canvas, type, field;
+        private bool resolved;
+        private Func<object> instance;
+        private AccessTools.FieldRef<object, GameObject> root;
+        private int nextFind;
+        private GameObject found;
+
+        internal Panel(string canvas, string type, string field) { this.canvas = canvas; this.type = type; this.field = field; }
+
+        internal GameObject Shown()
+        {
+            if (!resolved)
+            {
+                resolved = true;
+                try
+                {
+                    var t = AccessTools.TypeByName(type);
+                    var getter = t != null ? AccessTools.PropertyGetter(t, "Instance") : null;
+                    if (getter != null && getter.IsStatic) instance = (Func<object>)getter.CreateDelegate(typeof(Func<object>));
+                    root = t != null ? Peek.Of<GameObject>(AccessTools.Field(t, field)) : null;
+                }
+                catch { instance = null; }
+            }
+            int frame = MaskRunner.Frame;
+            if (instance == null || root == null) return GameObject.Find(canvas);
+            var owner = instance();
+            var go = owner != null ? root(owner) : null;
+            if (PassState.Alive(go) && go.IsInScene()) return go;
+            if (frame >= nextFind) { nextFind = frame + 30; found = GameObject.Find(canvas); }
+            return PassState.Alive(found) && found.IsInScene() ? found : null;
+        }
+    }
+
+    private static readonly Panel Card = new("UTSWhatsNew", "UsefulTORStuff.WhatsNew", "root"),
+        Manager = new("ModManagerUI", "UsefulTORStuff.ModManagerUI", "_popup");
 
     internal static void Saw(AnnouncementPopUp popUp)
     {
@@ -81,7 +123,7 @@ internal static class PatchNotes
     private static bool Mentions(GameObject root)
     {
         foreach (var text in root.GetComponentsInChildren<TMP_Text>())
-            if (PassState.Alive(text) && (text.text ?? "").IndexOf(Marker, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (PassState.Alive(text) && Texts.Of(text).IndexOf(Marker, StringComparison.OrdinalIgnoreCase) >= 0) return true;
         return false;
     }
 

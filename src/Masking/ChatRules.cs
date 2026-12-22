@@ -58,7 +58,7 @@ internal static class ChatRules
     /// <summary>Nach ChatController.AddChat / AddChatNote: die neue Blase einordnen.</summary>
     internal static void Added(ChatController chat, IntPtr before, bool note)
     {
-        var hud = HudManager.Instance;
+        var hud = HudManager._instance;
         if (!PassState.Alive(chat) || !PassState.Alive(hud) || !PassState.Alive(hud.Chat) || chat.Pointer != hud.Chat.Pointer) return;
         var pb = Newest(chat);
         if (!PassState.Alive(pb) || pb.Pointer == before) return;
@@ -73,7 +73,7 @@ internal static class ChatRules
         if (marks.Count > 512) Prune(chat);
     }
 
-    private static string TextOf(ChatBubble b) => PassState.Alive(b.TextArea) ? b.TextArea.text ?? "" : "";
+    private static string TextOf(ChatBubble b) => PassState.Alive(b.TextArea) ? Texts.Of(b.TextArea) : "";
 
     private static readonly HashSet<IntPtr> live = new();
     private static readonly List<IntPtr> stale = new();
@@ -93,13 +93,14 @@ internal static class ChatRules
     private sealed class Row { public ChatBubble Bubble; public float Y; public bool Public; }
     private static readonly List<Row> rows = new();
     private static readonly List<Row> rowPool = new();
+    private static readonly Comparison<Row> byHeight = (a, c) => a.Y.CompareTo(c.Y);
 
     internal static void Apply(ChatController chat, bool localDead)
     {
         LastPrivate = LastPublic = 0;
         if (!PassState.Alive(chat)) return;
         // Außerhalb des Meetings hat ein lebender Crewmate keinen Chat (nur Lovers), ein Geist immer.
-        if (!PassState.Alive(MeetingHud.Instance) && !localDead) { Trees.Hide(chat.gameObject); return; }
+        if (!PassState.Alive(MeetingHud.Instance) && !localDead) { Trees.Hide(chat); return; }
         if (chat.IsOpenOrOpening) publicUnread = false;
         if (PassState.Alive(chat.chatNotifyDot) && !publicUnread) Trees.Hide(chat.chatNotifyDot);
 
@@ -109,18 +110,18 @@ internal static class ChatRules
         for (int i = 0; i < list.Count; i++)
         {
             var pb = list[i];
-            if (!PassState.Alive(pb) || !pb.gameObject.activeInHierarchy) continue;
+            if (!PassState.Alive(pb) || !pb.IsInScene()) continue;
             var b = pb.TryCast<ChatBubble>();
             if (b == null) continue;
             var row = rowPool.Count > rows.Count ? rowPool[rows.Count] : null;
             if (row == null) { row = new Row(); rowPool.Add(row); }
             row.Bubble = b;
-            row.Y = b.transform.localPosition.y;
+            row.Y = b.LocalPos().y;
             row.Public = IsPublic(b);
             rows.Add(row);
         }
         if (rows.Count == 0) return;
-        rows.Sort((a, c) => a.Y.CompareTo(c.Y));
+        rows.Sort(byHeight);
         // Von unten nach oben: jede private Blase gibt ihren Platz (Abstand zur nächsten darüber) frei, alle
         // öffentlichen darüber rücken um diesen Platz nach unten.
         float shift = 0f;
@@ -129,7 +130,7 @@ internal static class ChatRules
             var r = rows[i];
             if (!r.Public)
             {
-                Trees.Hide(r.Bubble.gameObject);
+                Trees.Hide(r.Bubble);
                 LastPrivate++;
                 if (i + 1 < rows.Count) shift += rows[i + 1].Y - r.Y;
                 continue;
@@ -137,13 +138,13 @@ internal static class ChatRules
             LastPublic++;
             if (shift > 0.0001f)
             {
-                var p = r.Bubble.transform.localPosition;
+                var p = r.Bubble.LocalPos();
                 PassState.LocalPosition(r.Bubble.transform, new Vector3(p.x, p.y - shift, p.z));
             }
             var name = r.Bubble.NameText;
             if (PassState.Alive(name))
             {
-                var c = name.color;
+                var c = Texts.ColorOf(name);
                 if (c.r < 0.99f || c.g < 0.99f || c.b < 0.99f) PassState.TextColor(name, new Color(1f, 1f, 1f, c.a));
             }
         }

@@ -41,7 +41,7 @@ internal static class VisionShadow
             if (PassState.Alive(r)) cutaway = r.sharedMaterial;
         }
         if (!PassState.Alive(cutaway)) cutaway = light.lightCutawayMaterial;
-        if (!PassState.Alive(cutaway) || !cutaway.HasProperty(LightRadiusId))
+        if (!PassState.Alive(cutaway) || !cutaway.Has(LightRadiusId))
             throw new System.InvalidOperationException("Lichtmaterial ohne _LightRadius");
         if (!PassState.Alive(collab))
         {

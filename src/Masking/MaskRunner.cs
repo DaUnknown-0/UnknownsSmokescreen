@@ -30,6 +30,7 @@ public class MaskRunner : MonoBehaviour
     private Camera proxy;
     private Il2CppReferenceArray<Camera> cameras = new(16);
     private readonly Camera[] screen = new Camera[16];
+    private readonly float[] depths = new float[16];
     private RenderTexture flipTemp;
     private int lastScene = int.MinValue;
     private int blockedFrames = 2;
@@ -79,9 +80,21 @@ public class MaskRunner : MonoBehaviour
         PublicFrame.Number++;
         if (frame == 1) SelfCheck.Run();
         Trees.NextFrame(frame);
-        if (!PublicFrame.Enabled) { Invalidate("aus"); return; }
+        if (!PublicFrame.Enabled)
+        {
+            Invalidate("aus");
+            // Länger aus (Stream-Fenster zu, nicht nur kurz pausiert): die bildschirmgroßen Texturen freigeben.
+            if (PublicFrame.Texture is not null || flipTemp is not null)
+            {
+                long now = Environment.TickCount64;
+                if (offSince == 0) offSince = now;
+                else if (now - offSince > 30000) ReleaseTargets();
+            }
+            return;
+        }
+        offSince = 0;
 
-        int scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene().handle;
+        int scene = Engine.SceneHandle;
         if (scene != lastScene)
         {
             lastScene = scene;
@@ -106,9 +119,12 @@ public class MaskRunner : MonoBehaviour
             Copy(rt);
             PublicFrame.Mode = "copy";
             PublicFrame.Valid = true;
-            PublicFrame.State = "ok " + Lage.Name;
+            PublicFrame.State = OkState();
             return;
         }
+
+        // In einer Runde braucht die Übernahme ihre Zwischentextur nicht; in Menü und Lobby entsteht sie neu.
+        if (!safe && flipTemp is not null) ReleaseFlip();
 
         PublicFrame.Valid = false;
         if (TestBeforePass != null) try { TestBeforePass(); } catch (Exception e) { MaskLog.Warn("Test vorher: " + e.Message); }
@@ -118,7 +134,7 @@ public class MaskRunner : MonoBehaviour
             RenderStack(rt);
             PublicFrame.Mode = "mask";
             PublicFrame.Valid = true;
-            PublicFrame.State = "ok " + Lage.Name;
+            PublicFrame.State = OkState();
         }
         finally
         {
@@ -129,14 +145,43 @@ public class MaskRunner : MonoBehaviour
         if ((frame & 255) == 0) Twins.Sweep(frame);
     }
 
+    private static string okName, okState;
+
+    private static string OkState()
+    {
+        if (!ReferenceEquals(okName, Lage.Name)) { okName = Lage.Name; okState = "ok " + okName; }
+        return okState;
+    }
+
     // ---- Zieltextur ------------------------------------------------------------------------------------------
+
+    private long offSince;
+
+    private void ReleaseTargets()
+    {
+        var rt = PublicFrame.Texture;
+        PublicFrame.Texture = null;
+        if (PassState.Alive(rt)) { rt.Release(); Destroy(rt); }
+        ReleaseFlip();
+        offSince = 0;
+    }
+
+    private void ReleaseFlip()
+    {
+        if (PassState.Alive(flipTemp)) { flipTemp.Release(); Destroy(flipTemp); }
+        flipTemp = null;
+    }
+
+    // Maße der Zieltextur, wie sie angelegt wurde (nur Target legt sie an)
+    private static int targetW, targetH, targetAa;
 
     private static RenderTexture Target(int w, int h)
     {
         // Kantenglättung wie im Spiel, damit das nachgezeichnete Bild (mask) so scharf ist wie das echte.
-        int aa = QualitySettings.antiAliasing is 2 or 4 or 8 ? QualitySettings.antiAliasing : 1;
+        int aa = QualitySettings.antiAliasing;
+        if (aa is not (2 or 4 or 8)) aa = 1;
         var rt = PublicFrame.Texture;
-        if (PassState.Alive(rt) && rt.width == w && rt.height == h && rt.antiAliasing == aa && rt.IsCreated()) return rt;
+        if (PassState.Alive(rt) && targetW == w && targetH == h && targetAa == aa && rt.IsCreated()) return rt;
         if (PassState.Alive(rt)) { rt.Release(); Destroy(rt); }
         rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32)
         {
@@ -146,25 +191,30 @@ public class MaskRunner : MonoBehaviour
         };
         if (!rt.Create()) { MaskLog.Warn($"RenderTexture {w}x{h} ließ sich nicht anlegen"); return null; }
         PublicFrame.Texture = rt;
+        targetW = w; targetH = h; targetAa = aa;
         MaskLog.Info($"Zieltextur {w}x{h}, MSAA {aa}");
         return rt;
     }
 
     // ---- copy: fertiges Spielbild übernehmen -------------------------------------------------------------------
 
+    private static bool? flipNeeded;
+    private int flipW, flipH;
+
     private void Copy(RenderTexture rt)
     {
         // Auf Direct3D liegt das Ergebnis von CaptureScreenshotIntoRenderTexture auf dem Kopf.
-        bool flipNeeded = SystemInfo.graphicsUVStartsAtTop;
-        if (!flipNeeded && rt.antiAliasing <= 1) { ScreenCapture.CaptureScreenshotIntoRenderTexture(rt); return; }
-        if (!PassState.Alive(flipTemp) || flipTemp.width != rt.width || flipTemp.height != rt.height)
+        flipNeeded ??= SystemInfo.graphicsUVStartsAtTop;
+        if (flipNeeded == false && targetAa <= 1) { ScreenCapture.CaptureScreenshotIntoRenderTexture(rt); return; }
+        if (!PassState.Alive(flipTemp) || flipW != targetW || flipH != targetH)
         {
-            if (PassState.Alive(flipTemp)) { flipTemp.Release(); Destroy(flipTemp); }
-            flipTemp = new RenderTexture(rt.width, rt.height, 0, RenderTextureFormat.ARGB32) { name = "SmokescreenCopyTemp", hideFlags = HideFlags.HideAndDontSave };
+            ReleaseFlip();
+            flipW = targetW; flipH = targetH;
+            flipTemp = new RenderTexture(flipW, flipH, 0, RenderTextureFormat.ARGB32) { name = "SmokescreenCopyTemp", hideFlags = HideFlags.HideAndDontSave };
             flipTemp.Create();
         }
         ScreenCapture.CaptureScreenshotIntoRenderTexture(flipTemp);
-        if (flipNeeded) Graphics.Blit(flipTemp, rt, new Vector2(1f, -1f), new Vector2(0f, 1f));
+        if (flipNeeded == true) Graphics.Blit(flipTemp, rt, new Vector2(1f, -1f), new Vector2(0f, 1f));
         else Graphics.Blit(flipTemp, rt);
     }
 
@@ -192,13 +242,14 @@ public class MaskRunner : MonoBehaviour
         {
             var c = cameras[i];
             if (!PassState.Alive(c) || c.Pointer == p.Pointer) continue;
-            if (!ReferenceEquals(c.targetTexture, null) && PassState.Alive(c.targetTexture)) continue;
+            if (PassState.Alive(c.targetTexture)) continue;
             if (c.targetDisplay != 0) continue;
             // nach Tiefe sortiert einfügen
             float d = c.depth;
             int j = count++;
-            while (j > 0 && screen[j - 1].depth > d) { screen[j] = screen[j - 1]; j--; }
+            while (j > 0 && depths[j - 1] > d) { screen[j] = screen[j - 1]; depths[j] = depths[j - 1]; j--; }
             screen[j] = c;
+            depths[j] = d;
         }
         return count;
     }
@@ -233,6 +284,7 @@ public class MaskRunner : MonoBehaviour
     {
         PassState.Restore();
         Twins.Clear();
+        ReleaseTargets();
         Invalidate("beendet");
     }
 }

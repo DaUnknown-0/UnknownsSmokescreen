@@ -44,6 +44,7 @@ internal static class Rules
         lastTaskSource = null;
         areaChildren = null;
         sealedLooks.Clear(); futureSealed.Clear(); plainVentSprite = null; killExtras.Clear(); killWindowUntil = 0;
+        Texts.Clear(); Children.Clear();
         ChatRules.SceneChanged();
         Vision.Reset();
     }
@@ -84,15 +85,17 @@ internal static class Rules
 
     // ---- Namen und Rollenzeilen ------------------------------------------------------------------------------
 
-    private static readonly Dictionary<IntPtr, TMP_Text> infoCache = new();
+    // Namenstext -> Zeile "Info" daneben. Der Namenstext steht mit im Eintrag und hält so den Schlüssel fest.
+    private static readonly Dictionary<IntPtr, (TMP_Text name, TMP_Text info)> infoCache = new();
 
-    private static TMP_Text InfoUnder(Transform parent)
+    private static TMP_Text InfoBeside(TMP_Text name)
     {
+        if (infoCache.TryGetValue(name.Pointer, out var cached) && Alive(cached.info)) return cached.info;
+        var parent = name.transform.parent;
         if (!Alive(parent)) return null;
-        if (infoCache.TryGetValue(parent.Pointer, out var cached) && Alive(cached)) return cached;
         var t = parent.FindChild("Info");
         var tmp = Alive(t) ? t.GetComponent<TMP_Text>() : null;
-        if (Alive(tmp)) infoCache[parent.Pointer] = tmp;
+        if (Alive(tmp)) infoCache[name.Pointer] = (name, tmp);
         return tmp;
     }
 
@@ -101,35 +104,38 @@ internal static class Rules
     private static void Players()
     {
         bool hideNames = TorAccess.HidePlayerNames;
-        var all = PlayerControl.AllPlayerControls;
-        for (int i = 0; i < all.Count; i++)
+        byte myId = local.PlayerId;
+        foreach (var p in Engine.Everyone)
         {
-            var p = all[i];
-            if (!Alive(p) || p.Data == null || !Alive(p.cosmetics)) continue;
-            bool me = p.PlayerId == local.PlayerId;
+            if (!Alive(p) || !Alive(p.Info())) continue;
+            var cosmetics = p.cosmetics;
+            if (!Alive(cosmetics)) continue;
+            byte id = p.PlayerId;
+            bool me = id == myId;
             // Unsichtbarer Ninja: Impostoren und Geister sehen ihn als Schatten (Alpha 0,1, TOR RPCProcedure
             // .setInvisible), ein lebender Crewmate gar nicht. Öffentlich fehlt die ganze Figur, solange der lokale
             // Spieler lebt (als Geist sähe ihn auch ein Crewmate).
-            if (!me && !localDead && Ninja.isInvisble && Alive(Ninja.ninja) && Ninja.ninja.PlayerId == p.PlayerId)
+            if (!me && !localDead && Ninja.isInvisble && Alive(Ninja.ninja) && Ninja.ninja.PlayerId == id)
             {
                 Trees.Hide(p.gameObject);
                 continue;
             }
-            var name = p.cosmetics.nameText;
+            var name = cosmetics.nameText;
             if (Alive(name))
             {
-                string real = name.text ?? "";
+                string real = Texts.Of(name);
                 string pub = me || !hideNames ? Names.Plain(real) : "";
                 Twins.Text(name, pub, CrewName, frame, real);
-                var info = InfoUnder(name.transform.parent);
+                var info = InfoBeside(name);
                 if (Alive(info)) Twins.Text(info, me ? Names.CrewInfo : "", CrewName, frame);
             }
             // Ziel-Umriss (Kill-Knopf, Sheriff, Medic, Tracker ...): Materialwert am Körper
-            var body = p.cosmetics.currentBodySprite;
-            if (body != null && Alive(body.BodySprite))
+            var body = cosmetics.currentBodySprite?.BodySprite;
+            if (Alive(body))
             {
-                var mat = body.BodySprite.material;
-                if (Alive(mat) && mat.HasProperty(OutlineId)) PassState.Float(mat, OutlineId, 0f);
+                // gelesen am gezeigten Material; das eigene (.material legt es an) braucht nur, wer etwas ändert
+                var mat = body.sharedMaterial;
+                if (Alive(mat) && mat.Has(OutlineId) && mat.Num(OutlineId) != 0f) PassState.Float(body.material, OutlineId, 0f);
             }
         }
     }
@@ -152,35 +158,37 @@ internal static class Rules
             var area = states[i];
             if (!Alive(area)) continue;
             bool me = area.TargetPlayerId == local.PlayerId;
-            if (Alive(area.NameText))
+            var name = area.NameText;
+            if (Alive(name))
             {
-                string real = area.NameText.text ?? "";
-                Twins.Text(area.NameText, Names.Plain(real), CrewName, frame, real);
-                var info = InfoUnder(area.NameText.transform.parent);
+                string real = Texts.Of(name);
+                Twins.Text(name, Names.Plain(real), CrewName, frame, real);
+                var info = InfoBeside(name);
                 if (Alive(info)) Twins.Text(info, me && !results ? Names.CrewMeetingInfo(local) : "", CrewName, frame);
             }
             // Guesser-Ziel ("ShootButton"), Swapper-Kästchen (Kopie von CancelButton) und Knöpfe anderer Mods an der
             // Zeile: alles, was nicht schon in der Vorlage der Stimmzeile steckt, fehlt öffentlich. Ausnahmen: die
             // Info-Zeile (eigener Zwilling) und die Stimm-Symbole im Ergebnis (öffentlich, ggf. grau).
-            var tr = area.transform;
-            for (int c = 0; c < tr.childCount; c++)
+            var kids = Children.Of(area.transform);
+            for (int c = 0; c < kids.Count; c++)
             {
-                var child = tr.GetChild(c);
-                if (!Alive(child) || !child.gameObject.activeSelf) continue;
-                string n = child.name;
+                var child = kids[c];
+                if (!Alive(child) || !child.IsOn()) continue;
+                string n = kids.Name(c);
                 if (n == voteIconName) { if (greyVotes) GreyVote(child); continue; }
-                if (n == "ShootButton" || n == "CancelButton(Clone)" || !areaChildren.Contains(n)) Trees.Hide(child.gameObject);
+                if (n == "ShootButton" || n == "CancelButton(Clone)" || !areaChildren.Contains(n)) Trees.Hide(child);
             }
         }
         // Swapper "Confirm Swap" und Mayor "Double Vote": namenloser Halter mit votePlayerBase(Clone) unter PhoneUI.
         // Guesser-Auswahl: Kopie von PhoneUI direkt unter dem Meeting.
-        var root = meeting.transform;
-        for (int c = 0; c < root.childCount; c++)
+        var parts = Children.Of(meeting.transform);
+        for (int c = 0; c < parts.Count; c++)
         {
-            var child = root.GetChild(c);
+            var child = parts[c];
             if (!Alive(child)) continue;
-            if (child.name == "PhoneUI(Clone)") Trees.Hide(child.gameObject);
-            else if (child.name == "PhoneUI") HideExtraButtons(child);
+            string n = parts.Name(c);
+            if (n == "PhoneUI(Clone)") Trees.Hide(child);
+            else if (n == "PhoneUI") HideExtraButtons(child);
         }
     }
 
@@ -211,11 +219,9 @@ internal static class Rules
 
     private static void GreyVotes(Transform parent)
     {
-        for (int c = 0; c < parent.childCount; c++)
-        {
-            var child = parent.GetChild(c);
-            if (Alive(child) && child.name == voteIconName) GreyVote(child);
-        }
+        var kids = Children.Of(parent);
+        for (int c = 0; c < kids.Count; c++)
+            if (Alive(kids[c]) && kids.Name(c) == voteIconName) GreyVote(kids[c]);
     }
 
     private static void GreyVote(Transform icon)
@@ -225,9 +231,9 @@ internal static class Rules
         var m = r.sharedMaterial;
         if (!Alive(m)) return;
         if (!greyReady) PrepareGrey(m);
-        if (m.HasProperty(PlayerMaterial.BodyColor)) PassState.Color(m, PlayerMaterial.BodyColor, greyBody);
-        if (m.HasProperty(PlayerMaterial.BackColor)) PassState.Color(m, PlayerMaterial.BackColor, greyBack);
-        if (m.HasProperty(PlayerMaterial.VisorColor)) PassState.Color(m, PlayerMaterial.VisorColor, greyVisor);
+        if (m.Has(PlayerMaterial.BodyColor)) PassState.Color(m, PlayerMaterial.BodyColor, greyBody);
+        if (m.Has(PlayerMaterial.BackColor)) PassState.Color(m, PlayerMaterial.BackColor, greyBack);
+        if (m.Has(PlayerMaterial.VisorColor)) PassState.Color(m, PlayerMaterial.VisorColor, greyVisor);
     }
 
     /// <summary>Die graue Fassung eines Stimm-Symbols, einmal von PlayerMaterial selbst berechnet (wie TOR sie für
@@ -253,11 +259,13 @@ internal static class Rules
 
     private static void HideExtraButtons(Transform phone)
     {
-        for (int c = 0; c < phone.childCount; c++)
+        var kids = Children.Of(phone);
+        for (int c = 0; c < kids.Count; c++)
         {
-            var child = phone.GetChild(c);
-            if (Alive(child) && child.name == "New Game Object" && Alive(child.FindChild("votePlayerBase(Clone)")))
-                Trees.Hide(child.gameObject);
+            if (!Alive(kids[c]) || kids.Name(c) != "New Game Object") continue;
+            var inner = Children.Of(kids[c]);
+            for (int i = 0; i < inner.Count; i++)
+                if (inner.Name(i) == "votePlayerBase(Clone)") { Trees.Hide(kids[c]); break; }
         }
     }
 
@@ -268,7 +276,7 @@ internal static class Rules
 
     private static void Hud()
     {
-        var hud = HudManager.Instance;
+        var hud = HudManager._instance;     // nicht Instance: der Getter baut nach dem Verlassen einer Runde ein leeres HUD
         if (!Alive(hud)) return;
         // Vanilla-Knöpfe, die ein gewöhnlicher Crewmate nicht hat. Spuken (AbilityButton) hat jeder Geist.
         Trees.Hide(hud.KillButton);
@@ -285,16 +293,17 @@ internal static class Rules
             var bar = hud.UseButton.transform.parent;
             // Spuken nur als echter Geist (kein Report-Knopf mehr); im Zwischenzustand nach einer Wiederbelebung
             // steht sonst das Engineer-Symbol neben Report (fp3, Jackal).
-            bool ghost = localDead && !(Alive(hud.ReportButton) && hud.ReportButton.gameObject.activeSelf);
-            for (int c = 0; Alive(bar) && c < bar.childCount; c++)
+            bool ghost = localDead && !(Alive(hud.ReportButton) && hud.ReportButton.IsOn());
+            var kids = Alive(bar) ? Children.Of(bar) : null;
+            for (int c = 0; kids != null && c < kids.Count; c++)
             {
-                var child = bar.GetChild(c);
-                if (!Alive(child) || !child.gameObject.activeSelf) continue;
-                string n = child.name;
+                var child = kids[c];
+                if (!Alive(child) || !child.IsOn()) continue;
+                string n = kids.Name(c);
                 if (n == "UseButton" || n == "ReportButton" || n == "PetButton") continue;
                 if (ghost && n == "AbilityButton") continue;
-                if (child.gameObject.Pointer == garlicGo) continue;
-                Trees.Hide(child.gameObject);
+                if (garlicGo != IntPtr.Zero && child.gameObject.Pointer == garlicGo) continue;
+                Trees.Hide(child);
             }
         }
         // Alle TOR-Knöpfe (CustomButton), samt Abklingzeit, Ladungen und Beschriftung. Ausnahme Garlic: den hat jeder
@@ -305,7 +314,7 @@ internal static class Rules
             {
                 var b = buttons[i];
                 if (b == null || ReferenceEquals(b, garlic) || !Alive(b.actionButton)) continue;
-                Trees.Hide(b.actionButton.gameObject);
+                Trees.Hide(b.actionButton);
             }
 
         // Taskreiter und Taskliste
@@ -320,13 +329,13 @@ internal static class Rules
             var list = hud.TaskPanel.taskText;
             if (Alive(list))
             {
-                string real = list.text ?? "";
+                string real = Texts.Of(list);
                 if (!ReferenceEquals(real, lastTaskSource) && real != lastTaskSource)
                 {
                     lastTaskSource = real;
                     lastTaskPublic = Names.CrewTaskList(local, real);
                 }
-                Twins.Text(list, lastTaskPublic, list.color, frame, real);
+                Twins.Text(list, lastTaskPublic, Texts.ColorOf(list), frame, real);
                 FitTaskPanel(hud.TaskPanel, list);
             }
         }
@@ -338,15 +347,15 @@ internal static class Rules
         // Sauerstoffalarm heißt Blitz (TOR deckt höchstens zu 75 % ab; Abblenden und Draft-Hintergrund sind deckend).
         int beforeFlash = PassState.HiddenCount;
         var full = hud.FullScreen;
-        if (Alive(full) && full.enabled && full.gameObject.activeInHierarchy)
+        if (Alive(full) && full.IsEnabled() && full.IsInScene())
         {
             bool alarm = hud.ReactorFlash != null || hud.OxyFlash != null;
-            if (Environment.TickCount64 < flashUntil || (!alarm && full.color.a < 0.99f)) Trees.Hide(full);
+            if (Environment.TickCount64 < flashUntil || (!alarm && full.Tint().a < 0.99f)) Trees.Hide(full);
         }
         // Kopien des Kill-Timer-Texts direkt am HUD: Blitztext (showFlash) und "Snitch is alive: c/t", den nur
         // böse Spieler sehen. Ausgenommen sind die Texte von TORs Einstellungsliste (F1, öffentliche Wahrheit).
         var root = hud.transform;
-        if (root.childCount != rootChildren && Alive(hud.KillButton) && Alive(hud.KillButton.cooldownTimerText))
+        if (root.Kids() != rootChildren && Alive(hud.KillButton) && Alive(hud.KillButton.cooldownTimerText))
         {
             rootChildren = root.childCount;
             rootClones.Clear();
@@ -361,7 +370,7 @@ internal static class Rules
         for (int i = flashTexts.Count - 1; i >= 0; i--)
         {
             if (!Alive(flashTexts[i])) { flashTexts.RemoveAt(i); continue; }
-            Trees.Hide(flashTexts[i].gameObject);
+            Trees.Hide(flashTexts[i]);
         }
         LastFlashHidden = PassState.HiddenCount - beforeFlash;
 
@@ -373,7 +382,7 @@ internal static class Rules
         // dann ist er nicht das Opfer, also Täter oder Zuschauer einer Rolle; ein Crewmate sieht das nie.
         if (Alive(hud.KillOverlay))
         {
-            if (hud.KillOverlay.IsOpen) { if (killOverlayByMe || !localDead) Trees.Hide(hud.KillOverlay.gameObject); }
+            if (hud.KillOverlay.IsOpen) { if (killOverlayByMe || !localDead) Trees.Hide(hud.KillOverlay); }
             else if (Environment.TickCount64 >= killWindowUntil) killOverlayByMe = false;
         }
         KillExtras(hud);
@@ -409,7 +418,7 @@ internal static class Rules
     {
         var root = hud.transform;
         if (Environment.TickCount64 < killWindowUntil)
-            for (int c = Math.Max(0, killRootCount); c < root.childCount; c++)
+            for (int c = Math.Max(0, killRootCount), n = root.Kids(); c < n; c++)
             {
                 var go = root.GetChild(c).gameObject;
                 if (!killExtras.Contains(go)) killExtras.Add(go);
@@ -418,7 +427,7 @@ internal static class Rules
         {
             var go = killExtras[i];
             if (!Alive(go)) { killExtras.RemoveAt(i); continue; }
-            if (!go.activeInHierarchy) { if (Environment.TickCount64 >= killWindowUntil) killExtras.RemoveAt(i); continue; }
+            if (!go.IsInScene()) { if (Environment.TickCount64 >= killWindowUntil) killExtras.RemoveAt(i); continue; }
             Trees.Hide(go);
         }
     }
@@ -432,9 +441,18 @@ internal static class Rules
     /// <summary>Für Testläufe: per Suche gefundene TOR-Pfeile.</summary>
     internal static int LastScannedArrows;
 
+    private static int arrowSweepAt = 256;
+
     internal static void SeeArrow(Arrow a)
     {
-        if (a != null && knownArrows.Add(a)) Arrows.Add(a);
+        if (a == null || !knownArrows.Add(a)) return;
+        Arrows.Add(a);
+        // Hints() räumt nur im öffentlichen Durchgang auf. Läuft keiner (Stream-Fenster aus), wüchse die Liste mit
+        // jedem Pfeil der Sitzung und hielte alle fest: deshalb räumt sie sich auch beim Wachsen auf.
+        if (Arrows.Count < arrowSweepAt) return;
+        for (int i = Arrows.Count - 1; i >= 0; i--)
+            if (Arrows[i] != a && !Alive(Arrows[i].arrow)) { knownArrows.Remove(Arrows[i]); Arrows.RemoveAt(i); }
+        arrowSweepAt = Math.Max(256, Arrows.Count * 2);
     }
 
     private static void Hints()
@@ -469,10 +487,10 @@ internal static class Rules
         var icons = TorAccess.PlayerIcons(Is(Arsonist.arsonist) || Is(BountyHunter.bountyHunter));
         if (icons != null)
             foreach (var pp in icons.Values)
-                if (Alive(pp)) Trees.Hide(pp.gameObject);
+                if (Alive(pp)) Trees.Hide(pp);
         if (Alive(Tracker.DangerMeterParent)) Trees.Hide(Tracker.DangerMeterParent);
         // Bounty Hunter: Abklingzeit-Text am HUD
-        if (Alive(BountyHunter.cooldownText)) Trees.Hide(BountyHunter.cooldownText.gameObject);
+        if (Alive(BountyHunter.cooldownText)) Trees.Hide(BountyHunter.cooldownText);
     }
 
     // ---- Kasten der Taskliste -----------------------------------------------------------------------------------
@@ -591,8 +609,8 @@ internal static class Rules
             if (!Alive(v) || !Alive(v.myRend)) continue;
             var m = v.myRend.sharedMaterial;
             if (!Alive(m)) continue;
-            if (m.HasProperty(OutlineId)) PassState.Float(m, OutlineId, 0f);
-            if (m.HasProperty(AddColorId)) PassState.Color(m, AddColorId, Color.clear);
+            if (m.Has(OutlineId)) PassState.Float(m, OutlineId, 0f);
+            if (m.Has(AddColorId)) PassState.Color(m, AddColorId, Color.clear);
         }
     }
 
@@ -656,7 +674,7 @@ internal static class Rules
             }
             finally { CreatingLineup = false; }
         }
-        foreach (var p in IntroPlayers) if (Alive(p)) Trees.Hide(p.gameObject);
+        foreach (var p in IntroPlayers) if (Alive(p)) Trees.Hide(p);
         foreach (var p in crewLineup)
             if (Alive(p))
                 foreach (var r in Trees.Of(p.gameObject)) PassState.Show(r);

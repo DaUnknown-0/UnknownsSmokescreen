@@ -9,15 +9,13 @@
 // auf Renderer.enabled zurück (ebenfalls rein visuell für SpriteRenderer, MeshRenderer, LineRenderer).
 using System;
 using System.Collections.Generic;
-using System.Runtime.InteropServices;
-using Il2CppInterop.Runtime;
 using UnityEngine;
 
 namespace UnknownsSmokescreen.Masking;
 
-internal static class PassState
+internal static unsafe class PassState
 {
-    internal static bool Alive(UnityEngine.Object o) => !ReferenceEquals(o, null) && o.m_CachedPtr != IntPtr.Zero;
+    internal static bool Alive(UnityEngine.Object o) => Native.Ptr(o) != IntPtr.Zero;
 
     private static bool useEnabled;
     private static bool probed;
@@ -40,10 +38,8 @@ internal static class PassState
     // Il2CppInterop ruft get_forceRenderingOff über einen Delegate mit bool-Rückgabe auf. Der wird als 4-Byte-BOOL
     // gelesen, die native Funktion liefert aber nur ein Byte: der Getter meldet dann fast immer true (im Spiel
     // gemessen, explore2). Deshalb wird der ICall hier selbst mit Byte-Signatur aufgelöst.
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate byte GetFlag(IntPtr self);
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void SetFlag(IntPtr self, byte value);
-    private static GetFlag getForceOff;
-    private static SetFlag setForceOff;
+    private static delegate* unmanaged[Cdecl]<IntPtr, byte> getForceOff;
+    private static delegate* unmanaged[Cdecl]<IntPtr, byte, void> setForceOff;
 
     internal static void Probe(Renderer any)
     {
@@ -51,8 +47,8 @@ internal static class PassState
         probed = true;
         try
         {
-            getForceOff = IL2CPP.ResolveICall<GetFlag>("UnityEngine.Renderer::get_forceRenderingOff");
-            setForceOff = IL2CPP.ResolveICall<SetFlag>("UnityEngine.Renderer::set_forceRenderingOff");
+            getForceOff = (delegate* unmanaged[Cdecl]<IntPtr, byte>)Native.Icall("Renderer::get_forceRenderingOff");
+            setForceOff = (delegate* unmanaged[Cdecl]<IntPtr, byte, void>)Native.Icall("Renderer::set_forceRenderingOff");
             if (getForceOff == null || setForceOff == null) throw new MissingMethodException("forceRenderingOff");
             // Gegenprobe: setzen, lesen, zurück. Stimmt das Gelesene nicht, Rückfall auf enabled.
             bool was = ForceOff(any);
@@ -74,7 +70,7 @@ internal static class PassState
     private static bool Drawn(Renderer r)
     {
         if (!probed) Probe(r);
-        return useEnabled ? r.enabled : r.enabled && !ForceOff(r);
+        return r.IsEnabled() && (useEnabled || !ForceOff(r));
     }
 
     /// <summary>Renderer im öffentlichen Durchgang nicht zeichnen.</summary>
@@ -82,7 +78,7 @@ internal static class PassState
     {
         if (!Alive(r) || !hiddenSet.Add(r.Pointer)) return;
         if (!probed) Probe(r);
-        if (useEnabled) { if (!r.enabled) return; r.enabled = false; }
+        if (useEnabled) { if (!r.IsEnabled()) return; r.SetEnabled(false); }
         else { if (ForceOff(r)) return; SetForceOff(r, true); }
         hidden.Add(r);
     }
@@ -92,7 +88,7 @@ internal static class PassState
     {
         if (!Alive(twin)) return;
         if (!probed) Probe(twin);
-        if (useEnabled) twin.enabled = true; else SetForceOff(twin, false);
+        if (useEnabled) twin.SetEnabled(true); else SetForceOff(twin, false);
         shown.Add(twin);
     }
 
@@ -101,7 +97,7 @@ internal static class PassState
     {
         if (!Alive(twin)) return;
         if (!probed) Probe(twin);
-        if (useEnabled) twin.enabled = false; else { twin.enabled = true; SetForceOff(twin, true); }
+        if (useEnabled) twin.SetEnabled(false); else { twin.SetEnabled(true); SetForceOff(twin, true); }
     }
 
     internal static bool IsDrawn(Renderer r) => Alive(r) && Drawn(r);
@@ -109,28 +105,28 @@ internal static class PassState
     internal static void Float(Material m, int id, float value)
     {
         if (!Alive(m)) return;
-        float old = m.GetFloat(id);
+        float old = m.Num(id);
         if (old == value) return;
         floats.Add((m, id, old));
-        m.SetFloat(id, value);
+        m.SetNum(id, value);
     }
 
     internal static void Color(Material m, int id, Color value)
     {
         if (!Alive(m)) return;
-        var old = m.GetColor(id);
+        var old = m.Col(id);
         if (old == value) return;
         colors.Add((m, id, old));
-        m.SetColor(id, value);
+        m.SetCol(id, value);
     }
 
     internal static void SpriteColor(SpriteRenderer r, Color value)
     {
         if (!Alive(r)) return;
-        var old = r.color;
+        var old = r.Tint();
         if (old == value) return;
         spriteColors.Add((r, old));
-        r.color = value;
+        r.SetTint(value);
     }
 
     internal static void Sprite(SpriteRenderer r, Sprite value)
@@ -146,23 +142,23 @@ internal static class PassState
     internal static void LocalPosition(Transform t, Vector3 value)
     {
         if (!Alive(t)) return;
-        positions.Add((t, t.localPosition));
-        t.localPosition = value;
+        positions.Add((t, t.LocalPos()));
+        t.SetLocalPos(value);
     }
 
     /// <summary>Größe eines Objekts nur im Durchgang (Kasten der Taskliste). Nur für Objekte ohne Physik.</summary>
     internal static void LocalScale(Transform t, Vector3 value)
     {
         if (!Alive(t)) return;
-        scales.Add((t, t.localScale));
-        t.localScale = value;
+        scales.Add((t, t.Scale()));
+        t.SetScale(value);
     }
 
     /// <summary>Textfarbe nur im Durchgang; das Mesh wird sofort neu gebaut und beim Zurückstellen wieder.</summary>
     internal static void TextColor(TMPro.TMP_Text t, Color value)
     {
         if (!Alive(t)) return;
-        var old = t.color;
+        var old = Texts.ColorOf(t);
         if (old == value) return;
         textColors.Add((t, old));
         t.color = value;
@@ -187,20 +183,20 @@ internal static class PassState
         for (int i = 0; i < hidden.Count; i++)
         {
             var r = hidden[i];
-            try { if (Alive(r)) { if (useEnabled) r.enabled = true; else SetForceOff(r, false); } } catch { }
+            try { if (Alive(r)) { if (useEnabled) r.SetEnabled(true); else SetForceOff(r, false); } } catch { }
         }
         for (int i = 0; i < shown.Count; i++)
         {
             var r = shown[i];
-            try { if (Alive(r)) { if (useEnabled) r.enabled = false; else SetForceOff(r, true); } } catch { }
+            try { if (Alive(r)) { if (useEnabled) r.SetEnabled(false); else SetForceOff(r, true); } } catch { }
         }
-        for (int i = floats.Count - 1; i >= 0; i--) { var x = floats[i]; try { if (Alive(x.mat)) x.mat.SetFloat(x.id, x.value); } catch { } }
-        for (int i = colors.Count - 1; i >= 0; i--) { var x = colors[i]; try { if (Alive(x.mat)) x.mat.SetColor(x.id, x.value); } catch { } }
-        for (int i = spriteColors.Count - 1; i >= 0; i--) { var x = spriteColors[i]; try { if (Alive(x.r)) x.r.color = x.value; } catch { } }
+        for (int i = floats.Count - 1; i >= 0; i--) { var x = floats[i]; try { if (Alive(x.mat)) x.mat.SetNum(x.id, x.value); } catch { } }
+        for (int i = colors.Count - 1; i >= 0; i--) { var x = colors[i]; try { if (Alive(x.mat)) x.mat.SetCol(x.id, x.value); } catch { } }
+        for (int i = spriteColors.Count - 1; i >= 0; i--) { var x = spriteColors[i]; try { if (Alive(x.r)) x.r.SetTint(x.value); } catch { } }
         for (int i = textures.Count - 1; i >= 0; i--) { var x = textures[i]; try { if (Alive(x.mat)) x.mat.SetTexture(x.id, x.value); } catch { } }
         for (int i = spriteSwaps.Count - 1; i >= 0; i--) { var x = spriteSwaps[i]; try { if (Alive(x.r)) x.r.sprite = x.value; } catch { } }
-        for (int i = positions.Count - 1; i >= 0; i--) { var x = positions[i]; try { if (Alive(x.t)) x.t.localPosition = x.value; } catch { } }
-        for (int i = scales.Count - 1; i >= 0; i--) { var x = scales[i]; try { if (Alive(x.t)) x.t.localScale = x.value; } catch { } }
+        for (int i = positions.Count - 1; i >= 0; i--) { var x = positions[i]; try { if (Alive(x.t)) x.t.SetLocalPos(x.value); } catch { } }
+        for (int i = scales.Count - 1; i >= 0; i--) { var x = scales[i]; try { if (Alive(x.t)) x.t.SetScale(x.value); } catch { } }
         for (int i = textColors.Count - 1; i >= 0; i--) { var x = textColors[i]; try { if (Alive(x.t)) { x.t.color = x.value; x.t.ForceMeshUpdate(false, false); } } catch { } }
         hidden.Clear(); hiddenSet.Clear(); shown.Clear(); floats.Clear(); colors.Clear(); spriteColors.Clear(); textures.Clear(); spriteSwaps.Clear();
         positions.Clear(); scales.Clear(); textColors.Clear();
@@ -211,9 +207,9 @@ internal static class PassState
 /// Wurzel oder der Aktiv-Zustand geändert hat, sonst spätestens alle 8 Bilder. Ein neues Kind tief im Baum ist
 /// damit höchstens 8 Bilder lang ungeschützt; die betroffenen Bäume (Knöpfe, Pfeile) bekommen neue Kinder nur
 /// beim Anlegen, und das fällt mit einer Änderung der Kinderzahl zusammen.</summary>
-internal static class Trees
+internal static unsafe class Trees
 {
-    private sealed class Entry { public Renderer[] List; public int Frame; public int Children; }
+    private sealed class Entry { public GameObject Go; public Transform T; public Renderer[] List = Array.Empty<Renderer>(); public int Frame = int.MinValue / 2; public int Children; }
     private static readonly Dictionary<IntPtr, Entry> cache = new();
     private static int frame;
 
@@ -228,27 +224,37 @@ internal static class Trees
     internal static Renderer[] Of(GameObject go)
     {
         if (!PassState.Alive(go)) return Array.Empty<Renderer>();
-        int children = go.transform.childCount;
-        if (!cache.TryGetValue(go.Pointer, out var e) || frame - e.Frame >= 8 || e.Children != children)
+        // Der Eintrag hält das Objekt fest, seine Adresse bleibt damit eindeutig.
+        if (!cache.TryGetValue(go.Pointer, out var e)) cache[go.Pointer] = e = new Entry { Go = go, T = go.transform };
+        int children = e.T.Kids();
+        if (frame - e.Frame >= 8 || e.Children != children)
         {
             var arr = go.GetComponentsInChildren<Renderer>(true);
-            var list = new Renderer[arr.Length];
-            for (int i = 0; i < arr.Length; i++) list[i] = arr[i];
-            e ??= new Entry();
-            e.List = list; e.Frame = frame; e.Children = children;
-            cache[go.Pointer] = e;
+            // Beim ersten Mal versetzt einreihen, damit nicht alle Bäume im selben Bild neu gelesen werden.
+            e.Frame = e.Frame < 0 ? frame - (cache.Count & 7) : frame;
+            e.Children = children;
+            // meist unverändert: dann bleibt die Liste
+            IntPtr* items = (IntPtr*)(arr.Pointer + 4 * IntPtr.Size);
+            bool same = arr.Length == e.List.Length;
+            for (int i = 0; same && i < e.List.Length; i++) same = !ReferenceEquals(e.List[i], null) && e.List[i].Pointer == items[i];
+            if (!same)
+            {
+                var list = new Renderer[arr.Length];
+                for (int i = 0; i < list.Length; i++) list[i] = arr[i];
+                e.List = list;
+            }
         }
         return e.List;
     }
 
     internal static void Hide(GameObject go)
     {
-        if (!PassState.Alive(go) || !go.activeInHierarchy) return;
+        if (!PassState.Alive(go) || !go.IsInScene()) return;
         foreach (var r in Of(go)) PassState.Hide(r);
     }
 
     internal static void Hide(Component c)
     {
-        if (PassState.Alive(c)) Hide(c.gameObject);
+        if (PassState.Alive(c) && c.IsInScene()) Hide(c.gameObject);
     }
 }
