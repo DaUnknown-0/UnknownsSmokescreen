@@ -10,8 +10,23 @@ Diese Mod steht in keiner Verbindung zu Innersloth LLC. Among Us und zugehörige
 
 1. `UnknownsSmokescreen.dll` nach `BepInEx/plugins` legen. TOR und BepInEx/Il2Cpp müssen installiert sein.
 2. Im Spiel den Streamer-Modus einschalten (Standard) oder im Menü **Activation** auf `Always` stellen.
-3. In OBS eine **Fensteraufnahme** anlegen und das Fenster **"Smokescreen Stream"** wählen. Das Spielfenster selbst gehört nicht in die Szene.
+3. OBS öffnen, im Spiel **F3** drücken und auf **Add to OBS** klicken. Beim allerersten Mal nennt das Menü einen Schritt in OBS: **Werkzeuge > WebSocket-Servereinstellungen**, Haken bei **WebSocket-Server aktivieren**, **OK**. Den Rest macht die Mod von selbst.
 4. Vor dem ersten Stream eine kurze lokale Aufnahme machen und ansehen.
+
+### Was "Add to OBS" macht
+
+- Legt in der aktuellen OBS-Szene die Quelle "Smokescreen Stream" an. Ein zweiter Klick legt keine zweite an, sondern prüft und berichtigt die vorhandene.
+- Zeigt die Szene schon das echte Spiel (Spiel- oder Fensteraufnahme von Among Us, Aufnahme beliebiger Vollbildprogramme), bekommt die neue Quelle dessen Platz, Größe und Ebene. Kamera, Chat und Alerts bleiben davor. Die alte Quelle wird **ausgeblendet, nicht gelöscht**. Hatte sie den Spielton, übernimmt ihn die neue.
+- Sonst füllt sie die ganze Leinwand, über dem Hintergrund und unter dem Rest.
+- Warnt, wenn eine Bildschirmaufnahme sichtbar ist oder andere Szenen noch das echte Spiel zeigen.
+
+Die Mod spricht dafür mit der WebSocket-Schnittstelle, die OBS seit Version 28 mitbringt, nur auf diesem Rechner (127.0.0.1) und nur nach dem Klick. Port und Passwort liest sie aus den Einstellungen von OBS, speichert sie nicht und schreibt sie in kein Log.
+
+### Von Hand
+
+In OBS eine **Fensteraufnahme** anlegen, das Fenster **"Smokescreen Stream"** wählen und bei **Übereinstimmungspriorität** **"Fenstertitel muss übereinstimmen"** einstellen. Das Spielfenster selbst gehört nicht in die Szene.
+
+> **Wichtig:** Nie "…, sonst Fenster desselben Programms finden" wählen. Spiel und Stream-Fenster gehören beide zu `Among Us.exe`. Ist das Stream-Fenster gerade zu, etwa weil der Streamer-Modus aus ist, nimmt OBS mit dieser Einstellung das echte Spiel auf.
 
 Das Stream-Fenster liegt hinter dem Spiel und hat immer dieselbe Auflösung wie das Spielbild (siehe Kosten und Ausfallwege). Es folgt einem Wechsel der Auflösung. Der Knopf **Show stream window** im Menü holt es für fünf Sekunden nach vorn.
 
@@ -36,6 +51,7 @@ Knopf **Smokescreen...** im Optionsmenü von Among Us oder Taste **F3**. Das Men
 
 | Eintrag | Config | Standard | Wirkung |
 |---|---|---|---|
+| Add to OBS | | | Legt das Stream-Fenster in der aktuellen OBS-Szene an, siehe oben. |
 | Activation | `[General] Activation` | `StreamerMode` | `StreamerMode`: aktiv, solange der Streamer-Modus des Spiels an ist. `Always`: immer. `Off`: kein Fenster, keine Kosten. |
 | Pause stream | `[General] PauseKey` | `F7` | Standbild im Stream bis zum nächsten Druck. Gilt nur für die Sitzung. |
 | Status line | `[General] StatusOverlay` | `true` | Kleine Statuszeile links unten im Spielfenster: live, paused, fallback oder still image mit Grund. |
@@ -56,7 +72,8 @@ Das Bild gelangt über die Grafikkarte in das Stream-Fenster (Direct3D 11). Fäl
 - Windows mit Desktopkomposition. Unter Windows 7 mit Basis-Design kann eine Fensteraufnahme des verdeckten Stream-Fensters das Spiel darüber zeigen. Die Mod warnt dann mit einem roten Balken im Spielfenster.
 - Der Ton hat keine eigene öffentliche Fassung. Stummgeschaltet werden nur die privaten Fähigkeitstöne von The Other Roles. Töne anderer Mods und der Intro-Ton des Teams gehen unverändert in die Aufnahme.
 - Anzeigen fremder Mods kennt die Maske nur, wenn sie sich anmelden (siehe unten). Unknown's Collection ist abgedeckt.
-- Geprüft ist die Fensteraufnahme mit einem Nachbau der Aufnahmewege von OBS, nicht mit jeder OBS-Version. Deshalb Schritt 4 oben.
+- **Add to OBS** gibt es nur für OBS Studio ab Version 28 unter Windows. Andere Programme (Streamlabs, Twitch Studio) nehmen das Fenster von Hand auf.
+- Geprüft ist mit OBS 32.2, nicht mit jeder OBS-Version. Deshalb Schritt 4 oben.
 
 ## Schnittstelle für andere Mods
 
@@ -80,6 +97,6 @@ Zerstörte Objekte fallen von selbst aus der Liste. IMGUI zeichnet die öffentli
 
 Nur der lokale Spieler braucht die Mod. Sie sendet keine RPCs und verändert The Other Roles nicht.
 
-`dotnet build -c Release` erzeugt `bin/Release/net6.0/UnknownsSmokescreen.dll`. Die Quellen liegen in drei Teilen: Plugin, Menü und Verdrahtung im Wurzelordner, die öffentliche Fassung in `src/Masking`, das Stream-Fenster in `src/Output`. Das Projekt hat keine Kopierziele in eine Spielinstallation.
+`dotnet build -c Release` erzeugt `bin/Release/net6.0/UnknownsSmokescreen.dll`. Die Quellen liegen in vier Teilen: Plugin, Menü und Verdrahtung im Wurzelordner, die öffentliche Fassung in `src/Masking`, das Stream-Fenster in `src/Output`, die Verbindung zu OBS in `src/Obs`. Das Projekt hat keine Kopierziele in eine Spielinstallation.
 
 GPL-3.0-or-later, siehe [LICENSE](LICENSE).

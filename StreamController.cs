@@ -88,6 +88,7 @@ public class StreamController : MonoBehaviour
                 if (n == lastNumber) { if (++stalledFrames == 10) Output.PresentInvalid("public view stalled"); }
                 else { lastNumber = n; stalledFrames = 0; }
             }
+            while (UnknownsSmokescreen.Obs.ObsSetup.TryDequeueLog(out var line)) SmokescreenPlugin.Logger.LogInfo(line);
             SmokescreenGui.UpdateEnabled();
             OptionsMenuButton.Layout();
         }

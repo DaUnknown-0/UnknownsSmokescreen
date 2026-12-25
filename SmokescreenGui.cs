@@ -13,6 +13,8 @@ using System;
 using System.Globalization;
 using UnityEngine;
 using UnknownsSmokescreen.Masking;
+using UnknownsSmokescreen.Obs;
+using UnknownsSmokescreen.Output;
 
 namespace UnknownsSmokescreen;
 
@@ -25,7 +27,7 @@ public class SmokescreenGui : MonoBehaviour
     /// <summary>Settings menu is open.</summary>
     public static bool Open { get; private set; }
 
-    private static GUIStyle label, small, button, title, status, box;
+    private static GUIStyle label, small, button, title, status, box, reportHead, reportLine;
     private static Texture2D panel;
     private static float styleScale = -1;
     private static Rect menuRect;
@@ -170,6 +172,8 @@ public class SmokescreenGui : MonoBehaviour
         title = new GUIStyle(label) { fontSize = (int)(26 * s), fontStyle = FontStyle.Bold };
         button = new GUIStyle(GUI.skin.button) { fontSize = (int)(20 * s), alignment = TextAnchor.MiddleLeft };
         button.padding.left = (int)(14 * s);
+        reportHead = new GUIStyle(label) { fontSize = (int)(18 * s), fontStyle = FontStyle.Bold, wordWrap = true };
+        reportLine = new GUIStyle(label) { fontSize = (int)(16 * s), wordWrap = true };
         status = new GUIStyle(label) { fontSize = (int)(15 * s) };
         status.normal.textColor = new Color(0.8f, 0.83f, 0.88f);
     }
@@ -231,17 +235,70 @@ public class SmokescreenGui : MonoBehaviour
         GUI.Label(r, "Smokescreen: " + StateText(), status);
     }
 
+    // ---- Add to OBS ---------------------------------------------------------------------------------------------
+
+    private static void ClickObs()
+    {
+        if (ObsSetup.Busy) { ObsSetup.Cancel(); return; }
+        ObsSetup.Start(new ObsTarget
+        {
+            Title = StreamWindow.Title,
+            Class = StreamWindow.ClassName,
+            Exe = System.IO.Path.GetFileName(Environment.ProcessPath) ?? "Among Us.exe",
+            GameWidth = Screen.width,
+            GameHeight = Screen.height,
+            WindowOpen = () => StreamController.Output != null,
+        });
+    }
+
+    // GUIStyle.CalcHeight gibt es im Spiel nicht sicher (weggekürzt), deshalb geschätzt: Zeichen je Zeile bei 596 Punkten Breite
+    private static float TextHeight(string text, int perLine, float line) => Math.Max(1, (text.Length + perLine - 1) / perLine) * line;
+
+    private static float ReportHeight(ObsReport r, float s)
+    {
+        if (r == null) return 0;
+        float h = TextHeight(r.Head, 58, 25 * s) + 12 * s;
+        foreach (var l in r.Lines) h += TextHeight(l, 68, 22 * s);
+        return h;
+    }
+
+    private static void DrawReport(ObsReport r, float x, float y, float w, float s)
+    {
+        reportHead.normal.textColor = r.State switch
+        {
+            ObsState.Done => new Color(0.45f, 0.86f, 0.5f),
+            ObsState.Failed => new Color(1f, 0.5f, 0.45f),
+            _ => new Color(1f, 0.82f, 0.4f),
+        };
+        float h = TextHeight(r.Head, 58, 25 * s);
+        GUI.Label(new Rect(x, y, w, h + 8 * s), r.Head, reportHead); // etwas höher als die Zeile, sonst fehlen die Unterlängen
+        y += h;
+        foreach (var l in r.Lines)
+        {
+            h = TextHeight(l, 68, 22 * s);
+            reportLine.normal.textColor = l.StartsWith("CAREFUL", StringComparison.Ordinal) ? new Color(1f, 0.6f, 0.4f) : new Color(0.86f, 0.88f, 0.92f);
+            GUI.Label(new Rect(x, y, w, h + 8 * s), l, reportLine);
+            y += h;
+        }
+    }
+
     private static void DrawMenu(Event ev)
     {
         float s = styleScale;
         float w = 640 * s, row = 48 * s, pad = 22 * s;
-        float h = pad * 2 + 44 * s + row * 7 + 34 * s;
+        var report = ObsSetup.Report;
+        float reportH = ReportHeight(report, s);
+        float h = pad * 2 + 44 * s + row * 8 + reportH + 78 * s;
         menuRect = new Rect((Screen.width - w) / 2f, (Screen.height - h) / 2f, w, h);
         GUI.Box(menuRect, GUIContent.none, box);
         float x = menuRect.x + pad, y = menuRect.y + pad, bw = w - pad * 2;
         GUI.Label(new Rect(x, y, bw, 40 * s), $"{SmokescreenPlugin.Name} v{SmokescreenPlugin.Version}", title);
         y += 44 * s;
 
+        // 0 Add to OBS
+        if (GUI.Button(new Rect(x, y, bw, row - 8 * s), ObsSetup.Busy ? "Stop waiting for OBS" : "Add to OBS", button)) ClickObs();
+        y += row;
+        if (report != null) { DrawReport(report, x, y, bw, s); y += reportH; }
         // 1 Activation
         if (GUI.Button(new Rect(x, y, bw, row - 8 * s), ActivationText(), button)) NextActivation();
         y += row;
@@ -269,6 +326,8 @@ public class SmokescreenGui : MonoBehaviour
         string cost = StreamController.Active && !StreamController.Paused ? StreamController.MaskMilliseconds.ToString("0.00", CultureInfo.InvariantCulture) + " ms per frame" : "none";
         GUI.Label(new Rect(x, y, bw, row), "Public view cost: " + cost, label);
         y += row;
-        GUI.Label(new Rect(x, y, bw, 30 * s), $"{SmokescreenPlugin.MenuKey.Value} or Esc closes this menu. OBS: capture the window \"Smokescreen Stream\".", small);
+        GUI.Label(new Rect(x, y, bw, 24 * s), "By hand: OBS > Window Capture > \"Smokescreen Stream\",", small);
+        GUI.Label(new Rect(x, y + 22 * s, bw, 24 * s), "Window Match Priority: \"Window title must match\".", small);
+        GUI.Label(new Rect(x, y + 48 * s, bw, 24 * s), $"{SmokescreenPlugin.MenuKey.Value} or Esc closes this menu.", small);
     }
 }
