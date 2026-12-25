@@ -1,7 +1,7 @@
 // Copyright (C) 2026 DaUnknown-0. GPL-3.0-or-later.
 // Das Stream-Fenster: ein gewöhnliches Top-Level-Fenster auf einem eigenen Thread mit Nachrichtenschleife.
-// Es nimmt nie den Fokus (WS_EX_NOACTIVATE, MA_NOACTIVATE, SW_SHOWNOACTIVATE), liegt beim Start in der
-// Z-Reihenfolge direkt hinter dem Spiel und lässt sich nicht minimieren (sonst listet OBS es nicht).
+// Es nimmt nie den Fokus (WS_EX_NOACTIVATE, MA_NOACTIVATE, SW_SHOWNOACTIVATE), liegt deckungsgleich hinter der
+// Bildfläche des Spiels und folgt ihr, bis der Nutzer es selbst an einen anderen Platz zieht.
 // Inhalt kommt auf drei Arten hinein:
 //   Grafikkarte: der Render-Thread blittet per D3D11-GDI-Interop in das Fenster; WM_PAINT malt dann nichts.
 //   Hauptspeicher: StretchDIBits aus einem vom Hauptthread gelieferten Bild.
@@ -21,10 +21,12 @@ internal sealed unsafe class StreamWindow
     internal const string Title = "Smokescreen Stream";
     private const uint WM_APP_SIZE = Win32.WM_APP + 1, WM_APP_REPAINT = Win32.WM_APP + 2, WM_APP_CLOSE = Win32.WM_APP + 3, WM_APP_DESTROY_TEST = Win32.WM_APP + 4, WM_APP_SHOW = Win32.WM_APP + 5;
     private const int TimerWatchdog = 1, TimerShow = 2;
-    // Feste Größe (kein Rahmenziehen, kein Maximieren): die Bildfläche entspricht immer genau der Auflösung des
-    // Spiels, damit das Bild 1:1 per BitBlt hineingeht und nie per StretchBlt verkleinert oder vergrößert wird.
-    private const uint Style = Win32.WS_OVERLAPPED | Win32.WS_CAPTION | Win32.WS_SYSMENU;
-    private const uint ExStyle = Win32.WS_EX_NOACTIVATE;
+    // Ohne Rahmen: das Fenster entspricht immer genau der Auflösung des Spiels, damit das Bild 1:1 per BitBlt
+    // hineingeht, und ragt nirgends hinter dem Spiel hervor, auch nicht auf einen Nachbarbildschirm.
+    // Layered: in ein gewöhnliches Fenster zeichnet GDI nur, was auf einem Bildschirm liegt. Der Rest bliebe in der
+    // Aufnahme auf einem alten Bild stehen. Ein Layered-Fenster hat immer seine ganze Fläche, auch ganz außerhalb.
+    private const uint Style = Win32.WS_POPUP;
+    private const uint ExStyle = Win32.WS_EX_NOACTIVATE | Win32.WS_EX_LAYERED;
     /// <summary>Ein Bild gilt so lange als frisch. Danach zeigt das Fenster das Standbild.</summary>
     internal const long StaleMs = 1000;
 
@@ -39,6 +41,7 @@ internal sealed unsafe class StreamWindow
     private long lastFrameTick;
     private bool showingStill = true;
     private int wantW, wantH;
+    private bool placedByUser, gameMinimized; // nur Fensterthread
     private readonly object gate = new();
     private byte[] memPixels, memSpare;
     private int memW, memH;
@@ -146,16 +149,20 @@ internal sealed unsafe class StreamWindow
             }
             stillBrush = Win32.CreateSolidBrush(Win32.Rgb(0x20, 0x24, 0x28));
             IntPtr game = FindGameWindow();
-            var outer = OuterSize(wantW, wantH);
-            int x = 40, y = 40;
-            if (game != IntPtr.Zero && Win32.GetWindowRect(game, out var gr) != 0) { x = gr.Left; y = gr.Top; }
-            IntPtr h = Win32.CreateWindowExW(ExStyle, ClassName, Title, Style, x, y, outer.w, outer.h,
+            var at = new Win32.POINT();
+            if (game != IntPtr.Zero && Win32.IsIconic(game) == 0) Win32.ClientToScreen(game, ref at);
+            IntPtr h = Win32.CreateWindowExW(ExStyle, ClassName, Title, Style, at.X, at.Y, wantW, wantH,
                 IntPtr.Zero, IntPtr.Zero, inst, IntPtr.Zero);
             if (h == IntPtr.Zero) throw new InvalidOperationException($"CreateWindowExW error {Marshal.GetLastWin32Error()}");
             hwnd = h;
-            PlaceBehind(game, x, y, outer.w, outer.h, true);
+            // Ohne diesen Aufruf bleibt ein Layered-Fenster unsichtbar
+            if (Win32.SetLayeredWindowAttributes(h, 0, 255, Win32.LWA_ALPHA) == 0)
+                throw new InvalidOperationException($"SetLayeredWindowAttributes error {Marshal.GetLastWin32Error()}");
+            // So groß wie der Bildschirm hielte Windows es sonst für ein Vollbildprogramm und nähme die Taskleiste weg
+            Win32.SetPropW(h, "NonRudeHWND", (IntPtr)1);
+            PlaceBehind(game);
             Win32.ShowWindow(h, Win32.SW_SHOWNOACTIVATE);
-            PlaceBehind(game, 0, 0, 0, 0, false);
+            PlaceBehind(game);
             if (Win32.SetTimer(h, (IntPtr)TimerWatchdog, 200, IntPtr.Zero) == IntPtr.Zero) log("stream window: SetTimer failed, still image watchdog missing");
             log($"stream window created: HWND=0x{h.ToInt64():X}, client {wantW}x{wantH}, behind game window 0x{game.ToInt64():X}");
             ready.Set();
@@ -182,22 +189,32 @@ internal sealed unsafe class StreamWindow
         }
     }
 
-    private static (int w, int h) OuterSize(int cw, int ch)
-    {
-        var r = new Win32.RECT { Right = cw, Bottom = ch };
-        if (Win32.AdjustWindowRectEx(ref r, Style, 0, ExStyle) == 0) return (cw + 16, ch + 39);
-        return (r.Right - r.Left, r.Bottom - r.Top);
-    }
-
     // Direkt hinter das Spiel. Ist das Spiel "topmost" (exklusives Vollbild), ganz nach hinten, damit das
     // eigene Fenster nicht selbst topmost wird.
-    private void PlaceBehind(IntPtr game, int x, int y, int w, int h, bool withRect)
+    private void PlaceBehind(IntPtr game)
     {
         IntPtr after = Win32.HWND_BOTTOM;
         if (game != IntPtr.Zero && (Win32.GetWindowLong(game, Win32.GWL_EXSTYLE) & (int)Win32.WS_EX_TOPMOST) == 0) after = game;
-        uint flags = Win32.SWP_NOACTIVATE | Win32.SWP_NOOWNERZORDER | (withRect ? 0 : Win32.SWP_NOMOVE | Win32.SWP_NOSIZE);
-        if (Win32.SetWindowPos(hwnd, after, x, y, w, h, flags) == 0)
+        if (Win32.SetWindowPos(hwnd, after, 0, 0, 0, 0, Win32.SWP_NOACTIVATE | Win32.SWP_NOOWNERZORDER | Win32.SWP_NOMOVE | Win32.SWP_NOSIZE) == 0)
             log($"stream window: SetWindowPos error {Marshal.GetLastWin32Error()}");
+    }
+
+    // Folgt der Bildfläche des Spiels (verschoben, anderer Bildschirm, Vollbild an oder aus). Ist das Spiel minimiert,
+    // liegt das Stream-Fenster ganz hinten statt über den anderen Fenstern; danach wieder hinter dem Spiel.
+    private void FollowGame(IntPtr h)
+    {
+        if (placedByUser) return;
+        IntPtr game = FindGameWindow();
+        if (game == IntPtr.Zero) return;
+        bool minimized = Win32.IsIconic(game) != 0;
+        if (minimized != gameMinimized)
+        {
+            gameMinimized = minimized;
+            PlaceBehind(minimized ? IntPtr.Zero : game);
+        }
+        var to = new Win32.POINT();
+        if (minimized || Win32.ClientToScreen(game, ref to) == 0 || Win32.GetWindowRect(h, out var r) == 0 || r.Left == to.X && r.Top == to.Y) return;
+        Win32.SetWindowPos(h, IntPtr.Zero, to.X, to.Y, 0, 0, Win32.SWP_NOSIZE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE);
     }
 
     internal static IntPtr FindGameWindow()
@@ -240,6 +257,8 @@ internal sealed unsafe class StreamWindow
         {
             case Win32.WM_MOUSEACTIVATE: return (IntPtr)Win32.MA_NOACTIVATE;
             case Win32.WM_ERASEBKGND: return (IntPtr)1;
+            case Win32.WM_NCHITTEST: return (IntPtr)Win32.HTCAPTION; // kein Rahmen: überall mit der Maus zu ziehen
+            case Win32.WM_MOVING: placedByUser = true; break;
             case Win32.WM_PAINT: Paint(h); return IntPtr.Zero;
             case Win32.WM_SYSCOMMAND:
                 if (((int)w & 0xFFF0) == 0xF020) return IntPtr.Zero; // SC_MINIMIZE: OBS listet minimierte Fenster nicht
@@ -269,12 +288,15 @@ internal sealed unsafe class StreamWindow
                     return IntPtr.Zero;
                 }
             case WM_APP_SIZE:
+                FollowGame(h);
                 FitClient(h);
                 return IntPtr.Zero;
             case WM_APP_REPAINT:
                 Win32.InvalidateRect(h, IntPtr.Zero, 0);
                 return IntPtr.Zero;
             case WM_APP_SHOW:
+                placedByUser = false; // der Knopf holt ein weggezogenes Fenster auch wieder zum Spiel zurück
+                FollowGame(h);
                 Win32.SetWindowPos(h, IntPtr.Zero /* HWND_TOP */, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE | Win32.SWP_NOOWNERZORDER);
                 Win32.SetTimer(h, (IntPtr)TimerShow, (uint)w, IntPtr.Zero);
                 return IntPtr.Zero;
@@ -282,7 +304,7 @@ internal sealed unsafe class StreamWindow
                 if ((int)w == TimerShow)
                 {
                     Win32.KillTimer(h, (IntPtr)TimerShow);
-                    PlaceBehind(FindGameWindow(), 0, 0, 0, 0, false);
+                    PlaceBehind(FindGameWindow());
                     return IntPtr.Zero;
                 }
                 Watchdog(h);
@@ -294,15 +316,14 @@ internal sealed unsafe class StreamWindow
     private bool Fresh() =>
         mode != (int)OutputMode.Still && Environment.TickCount64 - Interlocked.Read(ref lastFrameTick) < StaleMs;
 
-    // Bildfläche auf die Spielauflösung bringen, falls sie abweicht (Größenänderung durch Windows, etwa nach
-    // einem Monitor- oder DPI-Wechsel, oder ein Andocken per Win+Pfeil).
+    // Fenster auf die Spielauflösung bringen, falls es abweicht (Größenänderung durch Windows, etwa nach einem
+    // Monitor- oder DPI-Wechsel).
     private void FitClient(IntPtr h)
     {
         int w = Volatile.Read(ref wantW), ht = Volatile.Read(ref wantH);
         if (Win32.GetClientRect(h, out var rc) != 0 && rc.Right == w && rc.Bottom == ht) return;
         if (w == refusedW && ht == refusedH) return; // Windows hat diese Größe schon einmal abgelehnt
-        var o = OuterSize(w, ht);
-        Win32.SetWindowPos(h, IntPtr.Zero, 0, 0, o.w, o.h, Win32.SWP_NOMOVE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE);
+        Win32.SetWindowPos(h, IntPtr.Zero, 0, 0, w, ht, Win32.SWP_NOMOVE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE);
         if (Win32.GetClientRect(h, out rc) != 0 && (rc.Right != w || rc.Bottom != ht))
         {
             refusedW = w; refusedH = ht;
@@ -314,6 +335,7 @@ internal sealed unsafe class StreamWindow
 
     private void Watchdog(IntPtr h)
     {
+        FollowGame(h);
         FitClient(h);
         bool fresh = Fresh();
         if (!fresh && !showingStill) Win32.InvalidateRect(h, IntPtr.Zero, 0);

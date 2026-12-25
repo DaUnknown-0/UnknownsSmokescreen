@@ -8,13 +8,12 @@ namespace UnknownsSmokescreen.Output;
 
 internal static unsafe class Win32
 {
-    internal const uint WS_OVERLAPPED = 0x00000000, WS_CAPTION = 0x00C00000, WS_SYSMENU = 0x00080000,
-        WS_THICKFRAME = 0x00040000, WS_MAXIMIZEBOX = 0x00010000, WS_CHILD = 0x40000000;
-    internal const uint WS_EX_NOACTIVATE = 0x08000000, WS_EX_TOPMOST = 0x00000008, WS_EX_TOOLWINDOW = 0x00000080;
+    internal const uint WS_POPUP = 0x80000000;
+    internal const uint WS_EX_NOACTIVATE = 0x08000000, WS_EX_LAYERED = 0x00080000, WS_EX_TOPMOST = 0x00000008, LWA_ALPHA = 2;
     internal const uint WM_DESTROY = 0x0002, WM_SIZE = 0x0005, WM_PAINT = 0x000F, WM_CLOSE = 0x0010, WM_QUIT = 0x0012,
         WM_ERASEBKGND = 0x0014, WM_GETMINMAXINFO = 0x0024, WM_MOUSEACTIVATE = 0x0021, WM_TIMER = 0x0113,
-        WM_SYSCOMMAND = 0x0112, WM_EXITSIZEMOVE = 0x0232, WM_APP = 0x8000;
-    internal const int MA_NOACTIVATE = 3, SW_SHOWNOACTIVATE = 4, SW_MINIMIZE = 6, SW_RESTORE = 9;
+        WM_SYSCOMMAND = 0x0112, WM_EXITSIZEMOVE = 0x0232, WM_NCHITTEST = 0x0084, WM_MOVING = 0x0216, WM_APP = 0x8000;
+    internal const int HTCAPTION = 2, MA_NOACTIVATE = 3, SW_SHOWNOACTIVATE = 4, SW_MINIMIZE = 6, SW_RESTORE = 9;
     internal const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10, SWP_NOOWNERZORDER = 0x200;
     internal static readonly IntPtr HWND_BOTTOM = (IntPtr)1;
     internal const int GWL_STYLE = -16, GWL_EXSTYLE = -20;
@@ -56,7 +55,9 @@ internal static unsafe class Win32
     [DllImport("user32.dll", SetLastError = true)] internal static extern int SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hgt, uint flags);
     [DllImport("user32.dll")] internal static extern int GetClientRect(IntPtr h, out RECT r);
     [DllImport("user32.dll")] internal static extern int GetWindowRect(IntPtr h, out RECT r);
-    [DllImport("user32.dll")] internal static extern int AdjustWindowRectEx(ref RECT r, uint style, int menu, uint exStyle);
+    [DllImport("user32.dll")] internal static extern int ClientToScreen(IntPtr h, ref POINT p);
+    [DllImport("user32.dll", SetLastError = true)] internal static extern int SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] internal static extern int SetPropW(IntPtr h, string name, IntPtr value);
     [DllImport("user32.dll")] internal static extern IntPtr SetTimer(IntPtr h, IntPtr id, uint ms, IntPtr proc);
     [DllImport("user32.dll")] internal static extern int KillTimer(IntPtr h, IntPtr id);
     [DllImport("user32.dll")] internal static extern int InvalidateRect(IntPtr h, IntPtr rect, int erase);

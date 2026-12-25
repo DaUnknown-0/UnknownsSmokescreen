@@ -28,7 +28,9 @@ In OBS eine **Fensteraufnahme** anlegen, das Fenster **"Smokescreen Stream"** w�
 
 > **Wichtig:** Nie "…, sonst Fenster desselben Programms finden" wählen. Spiel und Stream-Fenster gehören beide zu `Among Us.exe`. Ist das Stream-Fenster gerade zu, etwa weil der Streamer-Modus aus ist, nimmt OBS mit dieser Einstellung das echte Spiel auf.
 
-Das Stream-Fenster liegt hinter dem Spiel und hat immer dieselbe Auflösung wie das Spielbild (siehe Kosten und Ausfallwege). Es folgt einem Wechsel der Auflösung. Der Knopf **Show stream window** im Menü holt es für fünf Sekunden nach vorn.
+Das Stream-Fenster liegt genau hinter dem Spiel und hat immer dieselbe Auflösung wie das Spielbild (siehe Kosten und Ausfallwege). Es folgt dem Spiel, wenn du es verschiebst, auf einen anderen Bildschirm ziehst oder die Auflösung wechselst. Die Aufnahme ist immer vollständig, auch wenn das Stream-Fenster zum Teil oder ganz außerhalb des Bildschirms liegt.
+
+Der Knopf **Show stream window** im Menü holt es für fünf Sekunden nach vorn. Es hat keinen Rahmen, lässt sich aber überall anfassen und an einen anderen Platz ziehen, etwa auf den zweiten Bildschirm. Dort bleibt es bis zum nächsten Druck auf den Knopf oder bis zum Neustart.
 
 ## Was die Zuschauer sehen
 
@@ -56,7 +58,7 @@ Knopf **Smokescreen...** im Optionsmenü von Among Us oder Taste **F3**. Das Men
 | Pause stream | `[General] PauseKey` | `F7` | Standbild im Stream bis zum nächsten Druck. Gilt nur für die Sitzung. |
 | Status line | `[General] StatusOverlay` | `true` | Kleine Statuszeile links unten im Spielfenster: live, paused, fallback oder still image mit Grund. |
 | Mute private role sounds | `[Audio] NeutralRoleSounds` | `true` | Private Rollentöne werden nicht abgespielt, solange das Stream-Fenster läuft. |
-| Show stream window | | | Holt das Stream-Fenster fünf Sekunden vor das Spiel. |
+| Show stream window | | | Holt das Stream-Fenster fünf Sekunden vor das Spiel, auch wenn du es weggezogen hattest. |
 | Menü öffnen | `[General] MenuKey` | `F3` | Esc schließt. |
 
 Datei: `BepInEx/config/com.daunknown.smokescreen.cfg`. Die Einträge `Enabled` und `OnlyInStreamerMode` aus 1.0.0 werden einmal in `Activation` übernommen, `NeutralRoleSounds` gilt weiter. Alle anderen alten Einträge haben keine Wirkung mehr.
