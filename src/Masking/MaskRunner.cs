@@ -14,6 +14,7 @@
 // geänderten Wert.
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Diagnostics;
 using BepInEx.Unity.IL2CPP.Utils.Collections;
 using Il2CppInterop.Runtime.Attributes;
@@ -36,10 +37,14 @@ public class MaskRunner : MonoBehaviour
     private int blockedFrames = 2;
     private static int frame;
     internal static int Frame => frame;
+    /// <summary>Der öffentliche Durchgang läuft in Menü oder Lobby nur, weil das Einstellungsmenü offen ist.</summary>
+    internal static bool OnlyForMenu;
 
+#pragma warning disable CS0649 // setzt nur das Prüfwerkzeug, per Reflection
     /// <summary>Nur für Tests: läuft im selben Bildende direkt vor bzw. nach dem öffentlichen Durchgang.</summary>
     internal static Action TestBeforePass, TestAfterPass;
     internal static bool SkipRules;
+#pragma warning restore CS0649
 
     private void Awake() => Instance = this;
     private void Start() => StartCoroutine(Loop().WrapToIl2Cpp());
@@ -113,8 +118,14 @@ public class MaskRunner : MonoBehaviour
         if (rt == null) { Invalidate("keine textur"); return; }
 
         bool safe = Lage.IsSafeToCopy();
+        Lage.InRound = !safe;
         bool patchNotes = PatchNotes.Scan(safe);
-        if (safe && !patchNotes && !PrivateRegistry.AnyDrawn())
+        // Offenes Einstellungsmenü dieser Mod: es ist Teil des fertigen Spielbilds. Der öffentliche Durchgang zeichnet es
+        // nicht, der Stream läuft also weiter, und die Vorschau im Menü zeigt etwas.
+        PrivateRegistry.Watch();
+        bool copy = safe && !patchNotes && !PrivateRegistry.AnyDrawn();
+        OnlyForMenu = copy && SmokescreenGui.Open;
+        if (copy && !OnlyForMenu)
         {
             Copy(rt);
             PublicFrame.Mode = "copy";
@@ -139,7 +150,6 @@ public class MaskRunner : MonoBehaviour
         finally
         {
             PassState.Restore();
-            Rules.AfterPass();
         }
         if (TestAfterPass != null) try { TestAfterPass(); } catch (Exception e) { MaskLog.Warn("Test nachher: " + e.Message); }
         if ((frame & 255) == 0) Twins.Sweep(frame);
@@ -231,19 +241,56 @@ public class MaskRunner : MonoBehaviour
         return proxy;
     }
 
+    // Kameras anderer Mods, die für alle dasselbe zeigen (Vorspannfilme). Jede andere zusätzliche Bildschirmkamera
+    // fehlt öffentlich: sie könnte das fertige echte Bild zeigen (so legt Colorblind sein Graubild über das Spiel).
+    private static readonly HashSet<string> publicCameras = new() { "Atlas_CinematicCamera", "UTS_IntroFilmCamera" };
+    private static readonly HashSet<string> reported = new();
+    private static IntPtr mainCam;
+    /// <summary>Für Testläufe: gezeichnete Kameras des letzten Durchgangs.</summary>
+    internal static string LastStack = "";
+
+    /// <summary>Die Kameras, aus denen das Spielbild entsteht: Spielkamera, HUD-Kamera und bekannte öffentliche Kameras
+    /// mit demselben Ziel wie die Spielkamera. Lenkt eine Mod beide in eine eigene Textur um (Colorblind), zählt diese
+    /// Textur als Bildschirm. Fehlt Spiel- oder HUD-Kamera, ist das Bild ungültig.</summary>
     internal int CollectScreenCameras()
     {
+        var main = Camera.main;
+        if (!PassState.Alive(main)) throw new InvalidOperationException("keine Spielkamera");
+        mainCam = main.Pointer;
+        IntPtr mainTarget = Native.Ptr(main.targetTexture), hud = IntPtr.Zero;
+        var h = HudManager._instance;
+        if (PassState.Alive(h) && h.IsInScene())
+        {
+            var ui = h.UICamera;
+            if (!PassState.Alive(ui)) throw new InvalidOperationException("keine HUD-Kamera");
+            if (ui.IsLive()) hud = ui.Pointer;      // abgeschaltet: auch das echte Bild zeigt dann kein HUD
+        }
         int n = Camera.allCamerasCount;
         if (cameras.Length < n) cameras = new Il2CppReferenceArray<Camera>(n + 8);
         n = Camera.GetAllCameras(cameras);
         int count = 0;
+        bool haveMain = false, haveHud = hud == IntPtr.Zero;
         var p = Proxy();
         for (int i = 0; i < n && count < screen.Length; i++)
         {
             var c = cameras[i];
             if (!PassState.Alive(c) || c.Pointer == p.Pointer) continue;
-            if (PassState.Alive(c.targetTexture)) continue;
+            IntPtr target = Native.Ptr(c.targetTexture);
             if (c.targetDisplay != 0) continue;
+            bool isMain = c.Pointer == main.Pointer, isHud = c.Pointer == hud;
+            if (!isMain && !isHud)
+            {
+                if (target != mainTarget && target != IntPtr.Zero) continue;
+                string name = c.name;
+                if (!publicCameras.Contains(name))
+                {
+                    if (reported.Add(name)) MaskLog.Info($"zusätzliche Bildschirmkamera '{name}' fehlt öffentlich.");
+                    continue;
+                }
+            }
+            else if (target != mainTarget) continue;
+            haveMain |= isMain;
+            haveHud |= isHud;
             // nach Tiefe sortiert einfügen
             float d = c.depth;
             int j = count++;
@@ -251,15 +298,14 @@ public class MaskRunner : MonoBehaviour
             screen[j] = c;
             depths[j] = d;
         }
+        if (!haveMain) throw new InvalidOperationException("Spielkamera nicht im Stapel");
+        if (!haveHud) throw new InvalidOperationException("HUD-Kamera nicht im Stapel");
         return count;
     }
-
-    internal Camera ScreenCamera(int i) => screen[i];
 
     internal void RenderStack(RenderTexture rt)
     {
         int count = CollectScreenCameras();
-        if (count == 0) throw new InvalidOperationException("keine Bildschirmkamera");
         var prev = RenderTexture.active;
         RenderTexture.active = rt;
         GL.Clear(true, true, Color.black);
@@ -267,13 +313,15 @@ public class MaskRunner : MonoBehaviour
         CameraScreens.Render();
         VisionShadow.Render();
         var p = Proxy();
+        if (TestAfterPass != null) LastStack = "";
         for (int i = 0; i < count; i++)
         {
             var c = screen[i];
+            if (TestAfterPass != null) LastStack += (i > 0 ? ", " : "") + c.name;
             p.CopyFrom(c);
+            if (NightfallRules.WorldMask is int mask && c.Pointer == mainCam) p.cullingMask = mask;
             p.targetTexture = rt;
             p.enabled = false;
-            Rules.BeforeCamera(c, p);
             p.Render();
         }
         p.targetTexture = null;

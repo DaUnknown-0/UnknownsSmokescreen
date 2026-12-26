@@ -24,7 +24,7 @@ internal static unsafe class GpuPath
     internal const int KindPresent = 1, KindRelease = 2;
     private const int DXGI_ERROR_DEVICE_REMOVED = unchecked((int)0x887A0005), DXGI_ERROR_DEVICE_RESET = unchecked((int)0x887A0007),
         DXGI_ERROR_DEVICE_HUNG = unchecked((int)0x887A0006);
-    internal const int E_FORCED = unchecked((int)0xA0050001), E_FORMAT = unchecked((int)0xA0050003), E_GDI = unchecked((int)0xA0050004);
+    internal const int E_FORMAT = unchecked((int)0xA0050003), E_GDI = unchecked((int)0xA0050004);
     private const uint D3D11_CREATE_DEVICE_BGRA_SUPPORT = 0x20;
 
     private static readonly Guid IID_IDXGISurface1 = new("4AE63092-6327-4C1B-80AE-BFE12EA32B86");
@@ -35,7 +35,6 @@ internal static unsafe class GpuPath
     // Vom Hauptthread geschrieben, vom Render-Thread gelesen.
     internal static volatile int Epoch;
     internal static volatile StreamWindow Target;
-    internal static volatile int ForceFail;
     private static readonly ConcurrentQueue<IntPtr> pendingSources = new();
 
     // Vom Render-Thread geschrieben.
@@ -127,7 +126,6 @@ internal static unsafe class GpuPath
 
     private static void PresentFrame(int ep)
     {
-        if (ForceFail != 0) throw new ComFailure(E_FORCED, "forced failure (test)");
         var window = Target;
         IntPtr hwnd = window?.Handle ?? IntPtr.Zero;
         if (hwnd == IntPtr.Zero || Win32.IsWindow(hwnd) == 0) { Interlocked.Increment(ref Skipped); return; } // Hauptthread baut das Fenster neu

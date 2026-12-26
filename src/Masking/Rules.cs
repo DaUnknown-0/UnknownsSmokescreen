@@ -44,17 +44,17 @@ internal static class Rules
         lastTaskSource = null;
         areaChildren = null;
         sealedLooks.Clear(); futureSealed.Clear(); plainVentSprite = null; killExtras.Clear(); killWindowUntil = 0;
+        mapPlaces = mapRoots = null; roleVents.Clear();
         Texts.Clear(); Children.Clear();
+        OwnLook.Reset();
+        OwnTasks.Reset();
+        HudRules.SceneChanged();
         ChatRules.SceneChanged();
         Vision.Reset();
     }
 
     /// <summary>Ende des letzten Intros (Environment.TickCount64), für Regeln, die kurz danach greifen.</summary>
     internal static long IntroEndedAt = long.MinValue / 2;
-
-    internal static void AfterPass() => Vision.AfterPass();
-
-    internal static void BeforeCamera(Camera original, Camera proxy) => Vision.BeforeCamera(original, proxy);
 
     internal static void Collect(int f)
     {
@@ -70,6 +70,7 @@ internal static class Rules
         if (Alive(Lage.Intro)) Intro(Lage.Intro);
         if (!haveLocal) return;
 
+        OwnLook.Look(local, localDead, frame);
         Players();
         var meeting = MeetingHud.Instance;
         if (Alive(meeting)) Meeting(meeting);
@@ -80,7 +81,10 @@ internal static class Rules
         Vents();
         SealedVents();
         CollectionRules.Apply();
+        HalloweenRules.Apply();
         Vision.Collect(local);
+        OwnLook.Apply(local, ownInfo, frame);
+        NightfallRules.Apply(localDead);
     }
 
     // ---- Namen und Rollenzeilen ------------------------------------------------------------------------------
@@ -101,8 +105,11 @@ internal static class Rules
 
     private static readonly int OutlineId = Shader.PropertyToID("_Outline");
 
+    private static TMP_Text ownInfo;
+
     private static void Players()
     {
+        ownInfo = null;
         bool hideNames = TorAccess.HidePlayerNames;
         byte myId = local.PlayerId;
         foreach (var p in Engine.Everyone)
@@ -121,13 +128,26 @@ internal static class Rules
                 continue;
             }
             var name = cosmetics.nameText;
-            if (Alive(name))
+            if (Alive(name) && me && OwnLook.Private)
+            {
+                // eigene Figur verwandelt oder unsichtbar: Name und Rollenzeile wie sonst
+                ownInfo = InfoBeside(name);
+                Twins.Text(name, OwnLook.Name, CrewName, frame, null, true, 1f);
+                OwnLook.Place(name, frame);
+                if (Alive(ownInfo))
+                {
+                    Twins.Text(ownInfo, Names.CrewInfo, CrewName, frame, null, true, 1f);
+                    OwnLook.Place(ownInfo, frame);
+                }
+            }
+            else if (Alive(name))
             {
                 string real = Texts.Of(name);
                 string pub = me || !hideNames ? Names.Plain(real) : "";
                 Twins.Text(name, pub, CrewName, frame, real);
                 var info = InfoBeside(name);
                 if (Alive(info)) Twins.Text(info, me ? Names.CrewInfo : "", CrewName, frame);
+                if (me) ownInfo = info;
             }
             // Ziel-Umriss (Kill-Knopf, Sheriff, Medic, Tracker ...): Materialwert am Körper
             var body = cosmetics.currentBodySprite?.BodySprite;
@@ -330,7 +350,8 @@ internal static class Rules
             if (Alive(list))
             {
                 string real = Texts.Of(list);
-                if (!ReferenceEquals(real, lastTaskSource) && real != lastTaskSource)
+                int given = local.Data.Tasks != null ? local.Data.Tasks.Count : 0;
+                if (given != OwnTasks.ReadCount || !ReferenceEquals(real, lastTaskSource) && real != lastTaskSource)
                 {
                     lastTaskSource = real;
                     lastTaskPublic = Names.CrewTaskList(local, real);
@@ -386,6 +407,7 @@ internal static class Rules
             else if (Environment.TickCount64 >= killWindowUntil) killOverlayByMe = false;
         }
         KillExtras(hud);
+        if (Lage.InRound) HudRules.Apply(hud, localDead);
 
         // Tragbare Rollen-Minispiele (Hacker: Vitalwerte und Türprotokoll, Security Guard: Kameras)
         var game = Minigame.Instance;
@@ -547,6 +569,7 @@ internal static class Rules
     {
         var map = MapBehaviour.Instance;
         if (!Alive(map) || !map.IsOpen) return;
+        MapMarks(map);
         // Admin-Zählung von unterwegs (Hacker, Yoyo und die Knöpfe der Sondermodi öffnen sie überall, TOR Buttons.cs
         // ShowCountOverlay): ein Crewmate sieht sie nur an der Admin-Konsole. Steht der Spieler an keiner, fehlt die
         // ganze Karte öffentlich.
@@ -559,6 +582,7 @@ internal static class Rules
             return;                                                 // die Admin-Karte ist für jeden grün, nichts umzufärben
         }
         if (Alive(map.infectedOverlay)) Trees.Hide(map.infectedOverlay.gameObject);
+        OwnTasks.Marks(map);
         var pulse = map.ColorControl;
         if (Alive(pulse))
         {
@@ -568,6 +592,70 @@ internal static class Rules
     }
 
     private static readonly int ColorId = Shader.PropertyToID("_Color");
+
+    // Kartenpunkte. TOR und andere Mods hängen ihre Punkte als Kopien von HerePoint neben HerePoint (Snitch, Trapper,
+    // Lawyer, Lovers) oder direkt an die Karte. Öffentlich bleibt, was schon in der Kartenvorlage steckt, dazu die
+    // Punkte, die jeder sieht. Alles andere fehlt, auch Punkte, die erst künftige Mods anlegen.
+    private static HashSet<string> mapPlaces, mapRoots;
+    private static readonly HashSet<string> roleVents = new();
+    private static int roleVentFrame = -100;
+
+    private static void MapMarks(MapBehaviour map)
+    {
+        var here = map.HerePoint;
+        var space = Alive(here) ? here.transform.parent : null;
+        if (!Alive(space)) SelfCheck.Gap("MapBehaviour.HerePoint");
+        if (mapPlaces == null)
+        {
+            var ship = ShipStatus.Instance;
+            var prefab = Alive(ship) ? ship.MapPrefab : null;
+            var there = Alive(prefab) && Alive(prefab.HerePoint) ? prefab.HerePoint.transform.parent : null;
+            if (!Alive(there)) SelfCheck.Gap("ShipStatus.MapPrefab");
+            mapPlaces = Children.NamesOf(there);
+            mapPlaces.Add("Atlas_FunPing");                         // Zuschauerpunkt der Atlas-Karten, für alle
+            mapRoots = Children.NamesOf(prefab.transform);
+            mapRoots.Add("Atlas_VCrisisNoise");                     // Funkstörung der Krisen, für alle
+            mapRoots.Add("UTSMapLangDropdown");                     // Sprachwahl der Karte (Forgotten Fixes), für alle
+        }
+        // Lüftungen, die TOR nur dem Trickster und Geistern auf die Karte setzt (ShowVentsOnMap)
+        if (frame - roleVentFrame >= 15)
+        {
+            roleVentFrame = frame;
+            roleVents.Clear();
+            var ship = ShipStatus.Instance;
+            if (Alive(ship) && ship.AllVents != null)
+                foreach (var v in ship.AllVents)
+                    if (Alive(v) && v.name.StartsWith("JackInThe", StringComparison.Ordinal)) roleVents.Add("vent " + v.Id + " icon");
+        }
+        var kids = Children.Of(space);
+        for (int c = 0; c < kids.Count; c++)
+        {
+            var child = kids[c];
+            if (!Alive(child) || !child.IsOn() || child.Pointer == here.transform.Pointer) continue;
+            string n = kids.Name(c);
+            if (mapPlaces.Contains(n)) continue;
+            // Meldepunkt der Karte (Forgotten Fixes): sehen alle
+            if (n.StartsWith("UsefulMapPing_", StringComparison.Ordinal)) continue;
+            // Lüftungssymbole: Client-Option von TOR, für jede Rolle gleich
+            if (n.StartsWith("vent ", StringComparison.Ordinal) && n.EndsWith(" icon", StringComparison.Ordinal) && (localDead || !roleVents.Contains(n))) continue;
+            // Alle Spieler auf der Karte: sieht jeder Geist der Crew
+            if (localDead && n.StartsWith("TOR HerePoint ", StringComparison.Ordinal)) continue;
+            HideUnknown("Karte", n, child);
+        }
+        if (space.Pointer == map.transform.Pointer) return;
+        kids = Children.Of(map.transform);
+        for (int c = 0; c < kids.Count; c++)
+            if (Alive(kids[c]) && kids[c].IsOn() && !mapRoots.Contains(kids.Name(c))) HideUnknown("Karte", kids.Name(c), kids[c]);
+    }
+
+    private static readonly HashSet<string> unknownSeen = new();
+
+    /// <summary>Teilbaum weglassen, den keine Liste kennt; jeder Name steht einmal je Sitzung im Log.</summary>
+    internal static void HideUnknown(string where, string name, Transform t)
+    {
+        Trees.Hide(t);
+        if (Trees.Of(t.gameObject).Length > 0 && unknownSeen.Add(where + "/" + name)) MaskLog.Info($"{where}: '{name}' ist nicht als öffentlich bekannt und fehlt im Stream.");
+    }
 
     private static readonly List<MapConsole> adminConsoles = new();
     private static IntPtr adminShip;

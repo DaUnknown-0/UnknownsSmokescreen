@@ -39,6 +39,10 @@ public class StreamController : MonoBehaviour
     /// <summary>Smoothed CPU time of the public view per frame in milliseconds.</summary>
     public static double MaskMilliseconds { get; private set; }
 
+    // Beim Szenenwechsel (Lobby, Runde, Endbildschirm) fehlen der Maske ein paar Bilder. Bis dahin bleibt das letzte
+    // öffentliche Bild im Stream-Fenster stehen statt des Standbilds, höchstens so lange, wie es als frisch gilt.
+    private static long sceneChangeAt = long.MinValue / 2, presentedAt = long.MinValue / 2;
+
     /// <summary>Frame in which this mod drew IMGUI into the game frame (menu or status line).</summary>
     internal static int GuiDrawnFrame = -1;
 
@@ -140,6 +144,7 @@ public class StreamController : MonoBehaviour
             // Every game frame goes into the stream window (no cap of its own): the stream runs at the same frame rate
             // as Among Us itself, whatever its VSync or frame limit is set to.
             Output.MaxFramesPerSecond = 0;
+            Output.Paused = Paused;
             Output.PresentInvalid("starting");
         }
         catch (Exception e)
@@ -154,7 +159,11 @@ public class StreamController : MonoBehaviour
     {
         Paused = !Paused;
         if (Active) PublicFrame.Enabled = !Paused;
-        if (Paused) Output?.PresentInvalid("paused");
+        if (Output != null)
+        {
+            Output.Paused = Paused;
+            if (Paused) Output.PresentInvalid("paused");
+        }
         SmokescreenPlugin.Logger.LogInfo(Paused ? "Stream paused." : "Stream resumed.");
     }
 
@@ -173,9 +182,15 @@ public class StreamController : MonoBehaviour
             if (why == null)
             {
                 o.Present(rt);
+                presentedAt = Environment.TickCount64;
+                Preview.Take(rt);
                 if (PublicFrame.Mode == "mask") MaskMilliseconds = MaskMilliseconds * 0.95 + PublicFrame.LastCpuMilliseconds * 0.05;
             }
-            else o.PresentInvalid(why);
+            else
+            {
+                if (HoldLast()) return;
+                o.PresentInvalid(why);
+            }
             LastStillReason = why;
         }
         catch (Exception e)
@@ -184,6 +199,14 @@ public class StreamController : MonoBehaviour
             try { o.PresentInvalid("error: " + e.GetType().Name); } catch { }
             Warn("Frame: " + e);
         }
+    }
+
+    /// <summary>Lücke rund um einen Szenenwechsel: das letzte öffentliche Bild stehen lassen. Nie bei Pause.</summary>
+    private static bool HoldLast()
+    {
+        long now = Environment.TickCount64;
+        if (PublicFrame.State == "szenenwechsel") sceneChangeAt = now;
+        return !Paused && !PublicFrame.Valid && now - sceneChangeAt < StreamWindow.StaleMs && now - presentedAt < StreamWindow.StaleMs;
     }
 
     /// <summary>null when <paramref name="rt"/> is the valid public view of this frame, otherwise the reason.</summary>

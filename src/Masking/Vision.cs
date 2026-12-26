@@ -4,7 +4,13 @@
 // gewöhnlicher Crewmate, beim Lichtausfall besonders deutlich. Öffentlich gilt deshalb der Crew-Radius, wenn er
 // kleiner ist als der echte (min(echt, crew)): mehr Dunkel ist immer sicher. Ist der Crew-Radius größer
 // (Sonnenbrille), bleibt der echte; das zeigt höchstens den Modifier, nie Rolle oder Team.
+//
+// Taschenlampenkegel: In der Werwolf-Nacht (Unknown's Collection) trägt jeder Crewmate eine Taschenlampe mit eigenem
+// Radius, der Wolf und die Impostoren nicht. Sonst hat nur der Lighter von TOR einen Kegel. Öffentlich gilt immer die
+// Fassung des Crewmates.
 using System;
+using System.Reflection;
+using HarmonyLib;
 using TheOtherRoles;
 using UnityEngine;
 using static TheOtherRoles.TheOtherRoles;
@@ -20,6 +26,36 @@ internal static class Vision
     internal static bool ForceOwnShadow;
 
     internal static void Reset() { Needed = false; VisionShadow.Reset(); }
+
+    private const float NightConeWidth = 0.3f;        // Werewolf.ConeWidth
+    private static bool nightResolved;
+    private static Func<bool> nightActive;
+    private static Func<ShipStatus, float> nightRadius;
+
+    /// <summary>Werwolf-Nacht: alle Crewmates gehen mit Taschenlampe.</summary>
+    private static bool WolfNight()
+    {
+        if (!nightResolved)
+        {
+            nightResolved = true;
+            var t = ModTypes.Find("UnknownsCollection.Werewolf");
+            if (t != null)
+            {
+                nightActive = Bind<Func<bool>>(AccessTools.Method(t, "WolfDarkActive", Type.EmptyTypes));
+                nightRadius = Bind<Func<ShipStatus, float>>(AccessTools.Method(t, "TorchRadius", new[] { typeof(ShipStatus) }));
+                SelfCheck.Note("UC Werewolf.WolfDarkActive()", nightActive != null);
+                SelfCheck.Note("UC Werewolf.TorchRadius()", nightRadius != null);
+            }
+        }
+        if (nightActive == null || !nightActive()) return false;
+        if (nightRadius == null) SelfCheck.Gap("UC Werewolf.TorchRadius()");
+        return true;
+    }
+
+    private static T Bind<T>(MethodInfo m) where T : Delegate
+    {
+        try { return m != null && m.IsStatic ? (T)m.CreateDelegate(typeof(T)) : null; } catch { return null; }
+    }
 
     internal static float CrewRadiusNow(ShipStatus ship)
     {
@@ -42,13 +78,12 @@ internal static class Vision
         var light = local.lightSource;
         if (!PassState.Alive(light)) return;
         RealRadius = light.viewDistance;
-        try { CrewRadius = CrewRadiusNow(ship); } catch { CrewRadius = RealRadius; }
+        bool night = WolfNight();
+        try { CrewRadius = night ? nightRadius(ship) : CrewRadiusNow(ship); } catch { CrewRadius = RealRadius; }
         if (!float.IsFinite(CrewRadius)) CrewRadius = RealRadius;
-        Needed = CrewRadius < RealRadius - 0.01f || ForceOwnShadow;
-        if (Needed) VisionShadow.Prepare(light, Mathf.Min(CrewRadius, RealRadius));
+        bool cone = light.useFlashlight, publicCone = night || cone && GameOptionsManager.Instance.currentGameOptions.GameMode == AmongUs.GameOptions.GameModes.HideNSeek;
+        bool otherCone = cone != publicCone || night && Mathf.Abs(light.flashlightSize - NightConeWidth) > 0.01f;
+        Needed = CrewRadius < RealRadius - 0.01f || ForceOwnShadow || otherCone;
+        if (Needed) VisionShadow.Prepare(light, Mathf.Min(CrewRadius, RealRadius), publicCone, night ? NightConeWidth : light.flashlightSize);
     }
-
-    internal static void BeforeCamera(Camera original, Camera proxy) { }
-
-    internal static void AfterPass() { }
 }

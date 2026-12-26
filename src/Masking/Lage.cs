@@ -17,6 +17,8 @@ internal static class Lage
     internal static IntroCutscene Intro;
     internal static bool IntroRolePhase;
     internal static EndGameManager End;
+    /// <summary>Runde, Intro, Meeting, Rauswurf oder unklar: alles außer Menü, Lobby und Endbildschirm.</summary>
+    internal static bool InRound;
 
     internal static void SceneChanged()
     {

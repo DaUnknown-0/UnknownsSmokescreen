@@ -37,6 +37,8 @@ internal static class TorAccess
     private static readonly Type settingsHud = Lookup("TheOtherRoles.HudManagerUpdate");
     private static FieldInfo fSettingsTexts = Field(settingsHud, "settingsTMPs");
     private static FieldInfo fSummaryText = Field(settingsHud, "summaryTMP");
+    private static FieldInfo fSettingsBack = Field(settingsHud, "settingsBackground");
+    private static FieldInfo fSummaryBack = Field(settingsHud, "summaryBackground");
     private static readonly Type buttonsType = Lookup("TheOtherRoles.HudManagerStartPatch");
     private static FieldInfo fGarlicButton = Field(buttonsType, "garlicButton");
 
@@ -62,9 +64,18 @@ internal static class TorAccess
         return false;
     }
 
+    /// <summary>Gehört das Objekt zu TORs Einstellungs- oder Zusammenfassungsliste (Texte und Hintergrund)?</summary>
+    internal static bool IsSettingsList(GameObject go) => Is(fSettingsBack, go) || Is(fSummaryBack, go) || IsSettingsText(go);
+
+    private static bool Is(FieldInfo f, GameObject go)
+    {
+        try { return f?.GetValue(null) is GameObject x && Alive(x) && x.Pointer == go.Pointer; }
+        catch { return false; }
+    }
+
     private static Type Lookup(string name)
     {
-        var t = AccessTools.TypeByName(name);
+        var t = ModTypes.Find(name);
         SelfCheck.Note("TOR " + name, t != null);
         return t;
     }

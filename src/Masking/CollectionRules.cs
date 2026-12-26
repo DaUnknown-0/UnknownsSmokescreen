@@ -67,6 +67,10 @@ internal static class CollectionRules
         Add("ManipulatorFx", "swirls", Is("Manipulator", "IsLocalManipulator"));
         Add("CursedPirate", "mapPoints", Is("CursedPirate", "IsLocalPirate"));
         Add("Shade", "bodyMarkers", Is("Shade", "IsLocalShade"));
+        Add("Bellringer", "bells", Is("Bellringer", "IsLocalBellringer"));
+        Add("SaboteurKillFx", "markerGo", Is("Saboteur", "IsLocalSaboteur"));
+        Add("FollowerFx", "effects", Is("Follower", "IsLocalFollower"));
+        Add("WerewolfFx", "flares", Is("Werewolf", "IsLocalWerewolf"), onlyForOwner: true);   // Verwandlungsblitz an der eigenen Figur
         Add("UCRevealFx", "effects", RecentIntro);                    // Bestätigung "du hast eine UC-Rolle"
         // HUD
         Add("PelicanHud", "bellyIcon", Is("Pelican", "IsLocalPelican"));
@@ -88,12 +92,14 @@ internal static class CollectionRules
         Add("HypnotistView", "overlay", Is("Hypnotist", "IsLocalHypnotist"));
         Add("SixthSense", "vignette", Is("SixthSense", "IsLocalCarrier"));
         Add("LastWords", "hintText", Is("LastWords", "IsLocalCarrier"));
+        Add("Sleepwalker", "blackOverlay", Is("Sleepwalker", "IsLocalSleepwalker"));   // Aufwach-Bildschirm
+        Add("Sleepwalker", "wakeText", Is("Sleepwalker", "IsLocalSleepwalker"));
         // Nicht rollenverratend, aber privat (Bombenträger, Opferhinweis): verstecken, ohne Lücke bei Fehlen.
         Add("ManiacDefuse", "panel", null, revealing: false);
 
         // Stalker: eigener Lichtkegel (zweite LightSource). Der Kegel fehlt öffentlich, der Schatten wird dafür
         // mit eigener Schattentextur neu gezeichnet (Vision.ForceOwnShadow).
-        stalkerCone = AccessTools.Field(AccessTools.TypeByName(Ns + "Stalker"), "coneLight");
+        stalkerCone = AccessTools.Field(ModTypes.Find(Ns + "Stalker"), "coneLight");
         stalkerOwner = Is("Stalker", "IsLocalStalker");
         SelfCheck.Note("UC Stalker.coneLight", stalkerCone != null);
         MaskLog.Info($"Unknown's Collection erkannt: {entries.Count} Zusatzregeln.");
@@ -101,7 +107,7 @@ internal static class CollectionRules
 
     private static void Add(string type, string field, Func<bool> owner, bool onlyForOwner = false, bool revealing = true)
     {
-        var t = AccessTools.TypeByName(Ns + type);
+        var t = ModTypes.Find(Ns + type);
         var f = t != null ? AccessTools.Field(t, field) : null;
         if (f != null && !f.IsStatic) f = null;
         SelfCheck.Note($"UC {type}.{field}", f != null);
@@ -110,7 +116,7 @@ internal static class CollectionRules
 
     private static Func<bool> Is(string type, string method)
     {
-        var m = AccessTools.Method(AccessTools.TypeByName(Ns + type), method, Type.EmptyTypes);
+        var m = AccessTools.Method(ModTypes.Find(Ns + type), method, Type.EmptyTypes);
         bool ok = m != null && m.IsStatic && m.ReturnType == typeof(bool);
         SelfCheck.Note($"UC {type}.{method}()", ok);
         if (!ok) return null;
@@ -120,7 +126,7 @@ internal static class CollectionRules
 
     private static Func<bool> HolderIs(string type, string field)
     {
-        var f = AccessTools.Field(AccessTools.TypeByName(Ns + type), field);
+        var f = AccessTools.Field(ModTypes.Find(Ns + type), field);
         bool ok = f != null && f.IsStatic && typeof(PlayerControl).IsAssignableFrom(f.FieldType);
         SelfCheck.Note($"UC {type}.{field}", ok);
         if (!ok) return null;

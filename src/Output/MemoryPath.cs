@@ -19,7 +19,6 @@ internal sealed unsafe class MemoryPath
     private byte[] buffer;
     private long nextTick;
     private int w, h;
-    internal int ForceFail;
     internal long Frames;
     internal string Info => small == null ? "no frame yet" : $"{w}x{h}, at most {1000 / IntervalMs} frames/s";
 
@@ -29,7 +28,6 @@ internal sealed unsafe class MemoryPath
         long now = Environment.TickCount64;
         if (now < nextTick) return false;
         nextTick = now + IntervalMs;
-        if (ForceFail != 0) throw new InvalidOperationException("forced failure (test)");
 
         float scale = Math.Min(1f, Math.Min((float)MaxW / srcW, (float)MaxH / srcH));
         int tw = Math.Max(16, (int)(srcW * scale)), th = Math.Max(16, (int)(srcH * scale));

@@ -19,7 +19,7 @@ internal sealed unsafe class StreamWindow
 {
     internal const string ClassName = "SmokescreenStreamWindow";
     internal const string Title = "Smokescreen Stream";
-    private const uint WM_APP_SIZE = Win32.WM_APP + 1, WM_APP_REPAINT = Win32.WM_APP + 2, WM_APP_CLOSE = Win32.WM_APP + 3, WM_APP_DESTROY_TEST = Win32.WM_APP + 4, WM_APP_SHOW = Win32.WM_APP + 5;
+    private const uint WM_APP_SIZE = Win32.WM_APP + 1, WM_APP_REPAINT = Win32.WM_APP + 2, WM_APP_CLOSE = Win32.WM_APP + 3, WM_APP_SHOW = Win32.WM_APP + 5;
     private const int TimerWatchdog = 1, TimerShow = 2;
     // Ohne Rahmen: das Fenster entspricht immer genau der Auflösung des Spiels, damit das Bild 1:1 per BitBlt
     // hineingeht, und ragt nirgends hinter dem Spiel hervor, auch nicht auf einen Nachbarbildschirm.
@@ -71,6 +71,17 @@ internal sealed unsafe class StreamWindow
         else if (old != (int)m) Post(WM_APP_REPAINT);
     }
 
+    internal const string PausedText = "Stream paused", WaitText = "One moment";
+    private volatile bool paused;
+
+    /// <summary>Welcher Text auf dem Standbild steht. Ohne Pause ist es nur eine Lücke, kein "paused".</summary>
+    internal void SetPaused(bool on)
+    {
+        if (paused == on) return;
+        paused = on;
+        Post(WM_APP_REPAINT);
+    }
+
     /// <summary>Vom Render-Thread nach erfolgreichem Present (Grafikkarte).</summary>
     internal void MarkFrame() => Interlocked.Exchange(ref lastFrameTick, Environment.TickCount64);
 
@@ -114,9 +125,6 @@ internal sealed unsafe class StreamWindow
         var h = hwnd;
         if (h != IntPtr.Zero) Win32.PostMessageW(h, WM_APP_SHOW, (IntPtr)Math.Clamp(ms, 500, 60000), IntPtr.Zero);
     }
-
-    /// <summary>Nur für den Fehlertest: zerstört das Fenster von außen.</summary>
-    internal void DestroyForTest() => Post(WM_APP_DESTROY_TEST);
 
     private void Post(uint msg)
     {
@@ -276,9 +284,6 @@ internal sealed unsafe class StreamWindow
                 if (!closing) return IntPtr.Zero; // der Nutzer schließt das Stream-Fenster nicht versehentlich
                 Win32.DestroyWindow(h);
                 return IntPtr.Zero;
-            case WM_APP_DESTROY_TEST:
-                Win32.DestroyWindow(h);
-                return IntPtr.Zero;
             case WM_APP_CLOSE:
                 Win32.DestroyWindow(h);
                 return IntPtr.Zero;
@@ -401,7 +406,7 @@ internal sealed unsafe class StreamWindow
         IntPtr old = font != IntPtr.Zero ? Win32.SelectObject(dc, font) : IntPtr.Zero;
         Win32.SetBkMode(dc, 1);
         Win32.SetTextColor(dc, Win32.Rgb(0x9A, 0xA3, 0xAD));
-        Win32.DrawTextW(dc, "Stream paused", -1, ref rc, 0x1 | 0x4 | 0x20);
+        Win32.DrawTextW(dc, paused ? PausedText : WaitText, -1, ref rc, 0x1 | 0x4 | 0x20);
         if (font != IntPtr.Zero) { Win32.SelectObject(dc, old); Win32.DeleteObject(font); }
     }
 }

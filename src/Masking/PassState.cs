@@ -31,9 +31,11 @@ internal static unsafe class PassState
     private static readonly List<(Transform t, Vector3 value)> positions = new();
     private static readonly List<(Transform t, Vector3 value)> scales = new();
     private static readonly List<(TMPro.TMP_Text t, Color value)> textColors = new();
+    private static readonly List<Renderer> switched = new();
+    private static readonly List<(Material mat, string name, bool value)> keywords = new();
     internal static int HiddenCount => hidden.Count;
-    internal static int ShownCount => shown.Count;
-    internal static bool Dirty => hidden.Count + shown.Count + floats.Count + colors.Count + spriteColors.Count + textures.Count + spriteSwaps.Count + positions.Count + scales.Count + textColors.Count > 0;
+    internal static bool Dirty => hidden.Count + shown.Count + floats.Count + colors.Count + spriteColors.Count + textures.Count + spriteSwaps.Count + positions.Count + scales.Count + textColors.Count
+        + switched.Count + keywords.Count > 0;
 
     // Il2CppInterop ruft get_forceRenderingOff über einen Delegate mit bool-Rückgabe auf. Der wird als 4-Byte-BOOL
     // gelesen, die native Funktion liefert aber nur ein Byte: der Getter meldet dann fast immer true (im Spiel
@@ -83,6 +85,18 @@ internal static unsafe class PassState
         hidden.Add(r);
     }
 
+    /// <summary>Hat eine Regel diesen Renderer im laufenden Durchgang versteckt?</summary>
+    internal static bool IsHidden(Renderer r) => !ReferenceEquals(r, null) && hiddenSet.Contains(r.Pointer);
+
+    /// <summary>Eigener Renderer, der außerhalb des Durchgangs ganz abgeschaltet ist (enabled = false), damit ihn auch
+    /// Mods nicht finden, die nach sichtbaren Renderern suchen.</summary>
+    internal static void SwitchOn(Renderer own)
+    {
+        if (!Alive(own)) return;
+        own.SetEnabled(true);
+        switched.Add(own);
+    }
+
     /// <summary>Zwilling (sonst immer aus) im öffentlichen Durchgang zeichnen.</summary>
     internal static void Show(Renderer twin)
     {
@@ -110,6 +124,18 @@ internal static unsafe class PassState
         floats.Add((m, id, old));
         m.SetNum(id, value);
     }
+
+    /// <summary>Schalter eines Shaders (Keyword) nur im Durchgang.</summary>
+    internal static void Keyword(Material m, string name, bool on)
+    {
+        if (!Alive(m)) return;
+        bool old = m.IsKeywordEnabled(name);
+        if (old == on) return;
+        keywords.Add((m, name, old));
+        SetKeyword(m, name, on);
+    }
+
+    private static void SetKeyword(Material m, string name, bool on) { if (on) m.EnableKeyword(name); else m.DisableKeyword(name); }
 
     internal static void Color(Material m, int id, Color value)
     {
@@ -190,6 +216,8 @@ internal static unsafe class PassState
             var r = shown[i];
             try { if (Alive(r)) { if (useEnabled) r.SetEnabled(false); else SetForceOff(r, true); } } catch { }
         }
+        for (int i = 0; i < switched.Count; i++) { var r = switched[i]; try { if (Alive(r)) r.SetEnabled(false); } catch { } }
+        for (int i = keywords.Count - 1; i >= 0; i--) { var x = keywords[i]; try { if (Alive(x.mat)) SetKeyword(x.mat, x.name, x.value); } catch { } }
         for (int i = floats.Count - 1; i >= 0; i--) { var x = floats[i]; try { if (Alive(x.mat)) x.mat.SetNum(x.id, x.value); } catch { } }
         for (int i = colors.Count - 1; i >= 0; i--) { var x = colors[i]; try { if (Alive(x.mat)) x.mat.SetCol(x.id, x.value); } catch { } }
         for (int i = spriteColors.Count - 1; i >= 0; i--) { var x = spriteColors[i]; try { if (Alive(x.r)) x.r.SetTint(x.value); } catch { } }
@@ -199,7 +227,7 @@ internal static unsafe class PassState
         for (int i = scales.Count - 1; i >= 0; i--) { var x = scales[i]; try { if (Alive(x.t)) x.t.SetScale(x.value); } catch { } }
         for (int i = textColors.Count - 1; i >= 0; i--) { var x = textColors[i]; try { if (Alive(x.t)) { x.t.color = x.value; x.t.ForceMeshUpdate(false, false); } } catch { } }
         hidden.Clear(); hiddenSet.Clear(); shown.Clear(); floats.Clear(); colors.Clear(); spriteColors.Clear(); textures.Clear(); spriteSwaps.Clear();
-        positions.Clear(); scales.Clear(); textColors.Clear();
+        positions.Clear(); scales.Clear(); textColors.Clear(); switched.Clear(); keywords.Clear();
     }
 }
 
@@ -209,7 +237,7 @@ internal static unsafe class PassState
 /// beim Anlegen, und das fällt mit einer Änderung der Kinderzahl zusammen.</summary>
 internal static unsafe class Trees
 {
-    private sealed class Entry { public GameObject Go; public Transform T; public Renderer[] List = Array.Empty<Renderer>(); public int Frame = int.MinValue / 2; public int Children; }
+    private sealed class Entry { public GameObject Go; public Transform T; public Renderer[] List = Array.Empty<Renderer>(); public int Frame = int.MinValue / 2; public int Children, Total; }
     private static readonly Dictionary<IntPtr, Entry> cache = new();
     private static int frame;
 
@@ -226,13 +254,15 @@ internal static unsafe class Trees
         if (!PassState.Alive(go)) return Array.Empty<Renderer>();
         // Der Eintrag hält das Objekt fest, seine Adresse bleibt damit eindeutig.
         if (!cache.TryGetValue(go.Pointer, out var e)) cache[go.Pointer] = e = new Entry { Go = go, T = go.transform };
-        int children = e.T.Kids();
-        if (frame - e.Frame >= 8 || e.Children != children)
+        // Kommt irgendwo in der Hierarchie etwas dazu, wird sofort neu gelesen, sonst alle 8 Bilder (neue Komponenten).
+        int children = e.T.Kids(), total = e.T.AllKids();
+        if (frame - e.Frame >= 8 || e.Children != children || e.Total != total)
         {
             var arr = go.GetComponentsInChildren<Renderer>(true);
             // Beim ersten Mal versetzt einreihen, damit nicht alle Bäume im selben Bild neu gelesen werden.
             e.Frame = e.Frame < 0 ? frame - (cache.Count & 7) : frame;
             e.Children = children;
+            e.Total = total;
             // meist unverändert: dann bleibt die Liste
             IntPtr* items = (IntPtr*)(arr.Pointer + 4 * IntPtr.Size);
             bool same = arr.Length == e.List.Length;

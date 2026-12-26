@@ -184,7 +184,8 @@ namespace UnknownsSmokescreen
             lossyGet = V("Transform::get_lossyScale"),
             offsetGet = V("Collider2D::get_offset"), boundsGet = V("Renderer::get_bounds");
 
-        private static readonly delegate* unmanaged[Cdecl]<IntPtr, int> kidCount = (delegate* unmanaged[Cdecl]<IntPtr, int>)Native.Icall("Transform::get_childCount");
+        private static readonly delegate* unmanaged[Cdecl]<IntPtr, int> kidCount = (delegate* unmanaged[Cdecl]<IntPtr, int>)Native.Icall("Transform::get_childCount"),
+            allCount = (delegate* unmanaged[Cdecl]<IntPtr, int>)Native.Icall("Transform::get_hierarchyCount");
         private static readonly delegate* unmanaged[Cdecl]<IntPtr, int, IntPtr> kidGet = (delegate* unmanaged[Cdecl]<IntPtr, int, IntPtr>)Native.Icall("Transform::GetChild");
         private static readonly delegate* unmanaged[Cdecl]<IntPtr, int, byte> matHas = (delegate* unmanaged[Cdecl]<IntPtr, int, byte>)Native.Icall("Material::HasProperty");
         private static readonly delegate* unmanaged[Cdecl]<IntPtr, int, float> matFloat = (delegate* unmanaged[Cdecl]<IntPtr, int, float>)Native.Icall("Material::GetFloatImpl");
@@ -350,6 +351,12 @@ namespace UnknownsSmokescreen
         {
             IntPtr p = Native.Ptr(t);
             return p != IntPtr.Zero && kidCount != null ? kidCount(p) : t.childCount;
+        }
+        /// <summary>Transform.hierarchyCount: all objects of the whole hierarchy this one belongs to, without walking it.</summary>
+        public static int AllKids(this U.Transform t)
+        {
+            IntPtr p = Native.Ptr(t);
+            return p != IntPtr.Zero && allCount != null ? allCount(p) : t.hierarchyCount;
         }
         /// <summary>Pointer of a child, to compare it with a known one without a wrapper.</summary>
         public static IntPtr KidPtr(this U.Transform t, int i)
