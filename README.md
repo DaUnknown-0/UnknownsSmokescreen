@@ -46,7 +46,7 @@ Der Knopf **Show stream window** im Menü holt es für fünf Sekunden nach vorn.
 - **Chat:** nur Nachrichten, die alle Spieler bekommen. Rollenmeldungen und Teamchats fehlen. Außerhalb des Meetings fehlt der Chat-Knopf, solange du lebst.
 - **Anzeigen anderer Mods:** Im Stream steht nur, was für jede Rolle gleich aussieht. Hinweiskarten mit Text für einzelne Rollen, Rollenblitze und unbekannte Einblendungen fehlen.
 - **Farben:** Mit dem Modifier Colorblind ist nur dein Spielfenster grau, der Stream bleibt farbig.
-- **3D-Sicht (Nightfall):** Der Stream zeigt eine eigene 3D-Sicht ohne Rollenknöpfe und mit der Sichtweite eines Crewmates. Mit einer älteren Nightfall ohne dieses zweite Bild zeigt er stattdessen die gewöhnliche Sicht von oben.
+- **3D-Sicht (Nightfall):** Der Stream zeigt stattdessen die gewöhnliche Sicht von oben, mit der Sichtweite eines Crewmates und ohne Rollenknöpfe.
 - **Welt:** Pfeile, Markierungen, Umrisse und Objekte einzelner Rollen fehlen. Ein unsichtbarer Spieler, den nur dein Team als Schatten sieht, fehlt ganz.
 - **Töne:** Das Stream-Fenster trägt nur das Bild, den Ton nimmt OBS vom Spiel. Private Fähigkeitstöne von The Other Roles (Hack, Biss, Schild, Spur und weitere) spielt das Spiel deshalb nicht ab, solange das Stream-Fenster läuft, auch nicht für dich. Dasselbe gilt für private Töne anderer Mods, die vorher bei Smokescreen nachfragen. Abschaltbar im Menü.
 - **Hauptmenü, Lobby und Endbildschirm** gehen unverändert in den Stream. Ausnahme: Patchnotes von "TOR - Host Tools" fehlen (Update-Ankündigung, "New in"-Tafel und Notizen im Mod Manager). Solange sie offen sind, fehlen dort auch andere Einblendungen, die Mods über das Bild legen. Dasselbe gilt, solange das Menü von Smokescreen offen ist.
