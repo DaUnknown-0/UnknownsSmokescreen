@@ -217,6 +217,15 @@ internal sealed unsafe class StreamWindow
         Win32.SetWindowPos(h, IntPtr.Zero, to.X, to.Y, 0, 0, Win32.SWP_NOSIZE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE);
     }
 
+    /// <summary>Resolution of the screen the game is on, 0x0 if unknown.</summary>
+    internal static (int W, int H) GameScreen()
+    {
+        IntPtr game = FindGameWindow();
+        var info = new Win32.MONITORINFO { cbSize = sizeof(Win32.MONITORINFO) };
+        if (game == IntPtr.Zero || Win32.GetMonitorInfoW(Win32.MonitorFromWindow(game, 2 /* nächster */), ref info) == 0) return (0, 0);
+        return (info.rcMonitor.Right - info.rcMonitor.Left, info.rcMonitor.Bottom - info.rcMonitor.Top);
+    }
+
     internal static IntPtr FindGameWindow()
     {
         foundGame = IntPtr.Zero;

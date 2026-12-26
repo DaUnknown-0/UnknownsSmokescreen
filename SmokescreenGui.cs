@@ -237,9 +237,10 @@ public class SmokescreenGui : MonoBehaviour
 
     // ---- Add to OBS ---------------------------------------------------------------------------------------------
 
-    private static void ClickObs()
+    private static void ClickObs(bool fill = false)
     {
         if (ObsSetup.Busy) { ObsSetup.Cancel(); return; }
+        var screen = StreamWindow.GameScreen();
         ObsSetup.Start(new ObsTarget
         {
             Title = StreamWindow.Title,
@@ -247,8 +248,10 @@ public class SmokescreenGui : MonoBehaviour
             Exe = System.IO.Path.GetFileName(Environment.ProcessPath) ?? "Among Us.exe",
             GameWidth = Screen.width,
             GameHeight = Screen.height,
+            ScreenWidth = screen.W,
+            ScreenHeight = screen.H,
             WindowOpen = () => StreamController.Output != null,
-        });
+        }, fill);
     }
 
     // GUIStyle.CalcHeight gibt es im Spiel nicht sicher (weggekürzt), deshalb geschätzt: Zeichen je Zeile bei 596 Punkten Breite
@@ -287,7 +290,8 @@ public class SmokescreenGui : MonoBehaviour
         float s = styleScale;
         float w = 640 * s, row = 48 * s, pad = 22 * s;
         var report = ObsSetup.Report;
-        float reportH = ReportHeight(report, s);
+        bool canFill = report != null && report.CanFill && !ObsSetup.Busy;
+        float reportH = ReportHeight(report, s) + (canFill ? row : 0);
         float h = pad * 2 + 44 * s + row * 8 + reportH + 78 * s;
         menuRect = new Rect((Screen.width - w) / 2f, (Screen.height - h) / 2f, w, h);
         GUI.Box(menuRect, GUIContent.none, box);
@@ -299,6 +303,7 @@ public class SmokescreenGui : MonoBehaviour
         if (GUI.Button(new Rect(x, y, bw, row - 8 * s), ObsSetup.Busy ? "Stop waiting for OBS" : "Add to OBS", button)) ClickObs();
         y += row;
         if (report != null) { DrawReport(report, x, y, bw, s); y += reportH; }
+        if (canFill && GUI.Button(new Rect(x, y - row, bw, row - 8 * s), "Make it fill the whole scene", button)) ClickObs(true);
         // 1 Activation
         if (GUI.Button(new Rect(x, y, bw, row - 8 * s), ActivationText(), button)) NextActivation();
         y += row;

@@ -10,6 +10,8 @@
 //   3. Zeigt die Szene schon das echte Spiel, übernimmt die Quelle dessen Platz, Größe und Ebene, und die alte
 //      Quelle wird ausgeblendet (nicht gelöscht). Sonst: ganze Leinwand.
 //   4. Melden, was geändert wurde und wo das echte Spiel sonst noch zu sehen ist.
+// Füllt die Quelle die Szene nicht, bietet das Menü einen zweiten Knopf an (Start mit fill). Von selbst ändert die Mod
+// die Größe einer vorhandenen Quelle nicht, sie kann Absicht sein.
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -28,6 +30,8 @@ internal sealed class ObsReport
     internal readonly ObsState State;
     internal readonly string Head;
     internal readonly string[] Lines;
+    /// <summary>The source is there but smaller than the scene.</summary>
+    internal bool CanFill { get; init; }
     internal ObsReport(ObsState state, string head, params string[] lines) { State = state; Head = head; Lines = lines; }
 }
 
@@ -35,7 +39,7 @@ internal sealed class ObsReport
 internal sealed class ObsTarget
 {
     internal string Title, Class, Exe;
-    internal int GameWidth, GameHeight;
+    internal int GameWidth, GameHeight, ScreenWidth, ScreenHeight;
     internal Func<bool> WindowOpen;
 
     // Schreibweise von OBS: Titel:Klasse:Programm, darin # als #22 und : als #3A
@@ -66,7 +70,7 @@ internal static class ObsSetup
         r.Cancel();
     }
 
-    internal static void Start(ObsTarget target)
+    internal static void Start(ObsTarget target, bool fill = false)
     {
         if (Busy) return;
         var cancel = new CancellationTokenSource();
@@ -74,7 +78,7 @@ internal static class ObsSetup
         Show(new ObsReport(ObsState.Waiting, "Looking for OBS ..."));
         Task.Run(async () =>
         {
-            try { await Run(target, cancel.Token).ConfigureAwait(false); }
+            try { await Run(target, fill, cancel.Token).ConfigureAwait(false); }
             catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
             catch (Exception e)
             {
@@ -93,7 +97,7 @@ internal static class ObsSetup
 
     // ---- Verbinden ----------------------------------------------------------------------------------------------
 
-    private static async Task Run(ObsTarget target, CancellationToken cancel)
+    private static async Task Run(ObsTarget target, bool fill, CancellationToken cancel)
     {
         long until = Environment.TickCount64 + WaitMs;
         while (Environment.TickCount64 < until)
@@ -117,7 +121,7 @@ internal static class ObsSetup
                     }
                     catch (Exception) when (!cancel.IsCancellationRequested) { continue; } // Server startet noch
                     // Ab hier nicht mehr abbrechbar: eine halb umgebaute Szene wäre schlimmer als fünf Sekunden warten
-                    using (obs) { await Add(obs, target, CancellationToken.None).ConfigureAwait(false); }
+                    using (obs) { await Add(obs, target, fill, CancellationToken.None).ConfigureAwait(false); }
                     return;
                 }
                 Show(new ObsReport(ObsState.Waiting, "One step in OBS, only needed once:",
@@ -140,7 +144,7 @@ internal static class ObsSetup
         internal JsonObject Transform;
     }
 
-    private static async Task Add(ObsClient obs, ObsTarget target, CancellationToken cancel)
+    private static async Task Add(ObsClient obs, ObsTarget target, bool fill, CancellationToken cancel)
     {
         Task<JsonObject> Ask(string type, JsonObject data = null) => obs.Request(type, data, cancel);
 
@@ -193,6 +197,8 @@ internal static class ObsSetup
         }
         foreach (var name in own)
             await Ask("SetInputSettings", new JsonObject { ["inputName"] = name, ["inputSettings"] = Settings(), ["overlay"] = true });
+        var video = await Ask("GetVideoSettings");
+        double canvasW = (double)video["baseWidth"], canvasH = (double)video["baseHeight"];
         var mine = here.FirstOrDefault(i => own.Contains(i.Source));
         if (mine == null)
         {
@@ -221,16 +227,20 @@ internal static class ObsSetup
                     ["sceneName"] = scene, ["inputName"] = mine.Source, ["inputKind"] = "window_capture", ["inputSettings"] = s, ["sceneItemEnabled"] = true,
                 }))["sceneItemId"];
             }
-            var video = await Ask("GetVideoSettings");
-            double canvasW = (double)video["baseWidth"], canvasH = (double)video["baseHeight"];
-            await Ask("SetSceneItemTransform", new JsonObject
-            {
-                ["sceneName"] = scene, ["sceneItemId"] = mine.Id, ["sceneItemTransform"] = Place(model?.Transform, target, canvasW, canvasH),
-            });
+            mine.Transform = Place(fill ? null : model?.Transform, target, canvasW, canvasH);
+            await Ask("SetSceneItemTransform", new JsonObject { ["sceneName"] = scene, ["sceneItemId"] = mine.Id, ["sceneItemTransform"] = mine.Transform });
             int index = model != null ? model.Index + 1 : AboveBackground(here.Where(i => i.Scene == scene), canvasW, canvasH);
             await Ask("SetSceneItemIndex", new JsonObject { ["sceneName"] = scene, ["sceneItemId"] = mine.Id, ["sceneItemIndex"] = index });
         }
-        else if (!mine.Enabled) await Enable(obs, mine, true, cancel);
+        else
+        {
+            if (!mine.Enabled) await Enable(obs, mine, true, cancel);
+            if (fill && mine.Scene == scene)
+            {
+                mine.Transform = Place(null, target, canvasW, canvasH);
+                await Ask("SetSceneItemTransform", new JsonObject { ["sceneName"] = scene, ["sceneItemId"] = mine.Id, ["sceneItemTransform"] = mine.Transform });
+            }
+        }
 
         // Erst jetzt, wenn die neue Quelle steht, die echte ausblenden
         var hidden = new List<string>();
@@ -246,6 +256,8 @@ internal static class ObsSetup
         }
 
         var lines = new List<string>();
+        bool small = mine.Scene == scene && !Fills(mine.Transform, canvasW, canvasH); // in einer Gruppe zählt deren Größe, nicht die Leinwand
+        if (small) lines.Add("It does not fill the scene. The button below changes that.");
         if (hidden.Count > 0) lines.Add($"Hidden there, because it shows the real game: {Quote(hidden)}.");
         var screen = here.Where(i => i.Enabled && screens.Contains(i.Source)).Select(i => i.Source).ToList();
         if (screen.Count > 0) lines.Add($"CAREFUL: {Quote(screen)} shows your whole screen. Hide it while you play.");
@@ -253,7 +265,7 @@ internal static class ObsSetup
         if (!target.WindowOpen()) lines.Add("The picture appears once the stream window is on (Activation below).");
         else if (!await HasPicture(obs, mine, cancel)) lines.Add("OBS shows no picture yet. Check the source in OBS.");
         else lines.Add("Outside of rounds the stream stays grey until you close this menu.");
-        Show(new ObsReport(ObsState.Done, $"Done: \"{mine.Source}\" is in the OBS scene \"{scene}\".", lines.ToArray()));
+        Show(new ObsReport(ObsState.Done, $"Done: \"{mine.Source}\" is in the OBS scene \"{scene}\".", lines.ToArray()) { CanFill = small });
     }
 
     private static string Quote(IEnumerable<string> names) => string.Join(", ", names.Distinct().Select(n => $"\"{n}\""));
@@ -302,26 +314,32 @@ internal static class ObsSetup
         const int leftTop = 5, center = 0;
         var t = new JsonObject
         {
-            ["positionX"] = 0, ["positionY"] = 0, ["alignment"] = leftTop, ["rotation"] = 0,
+            ["positionX"] = 0, ["positionY"] = 0, ["alignment"] = leftTop, ["rotation"] = 0, ["scaleX"] = 1, ["scaleY"] = 1,
+            ["cropLeft"] = 0, ["cropRight"] = 0, ["cropTop"] = 0, ["cropBottom"] = 0,
             ["boundsType"] = "OBS_BOUNDS_SCALE_INNER", ["boundsAlignment"] = center, ["boundsWidth"] = canvasW, ["boundsHeight"] = canvasH,
         };
         if (old == null) return t;
         double Get(string key) => (double?)old[key] ?? 0;
-        double w, h;
+        double w = 0, h = 0;
         string bounds = (string)old["boundsType"];
         if (bounds != "OBS_BOUNDS_NONE") { w = Get("boundsWidth"); h = Get("boundsHeight"); }
         else
         {
             // Ohne laufende Aufnahme kennt OBS die Größe der alten Quelle nicht (0). Liegt sie in der Ecke, wo OBS neue
-            // Quellen ablegt, gilt die ganze Leinwand, sonst die Auflösung des Spiels mal ihrer Skalierung.
-            double sw = Get("sourceWidth"), sh = Get("sourceHeight");
-            if (sw < 1 || sh < 1)
-            {
-                if (Get("positionX") == 0 && Get("positionY") == 0) return t;
-                sw = target.GameWidth; sh = target.GameHeight;
-            }
-            w = (sw - Get("cropLeft") - Get("cropRight")) * Math.Abs(Get("scaleX"));
-            h = (sh - Get("cropTop") - Get("cropBottom")) * Math.Abs(Get("scaleY"));
+            // Quellen ablegt, gilt die ganze Leinwand.
+            double sourceW = Get("sourceWidth"), sourceH = Get("sourceHeight");
+            if ((sourceW < 1 || sourceH < 1) && Get("positionX") == 0 && Get("positionY") == 0) return t;
+            // OBS meldet nur die Größe von eben. Among Us startet in einem kleinen Fenster (800x450) und wechselt erst
+            // danach auf seine Auflösung, wer in dieser Zeit klickt, bekäme eine viel zu kleine Quelle. Deshalb gewinnt die
+            // Größe, bei der die alte Quelle die Leinwand füllt: die von eben, die des Spiels oder die des Bildschirms.
+            // Füllt keine, war der Platz kleiner gedacht, dann zählt die größere von Quelle und Spiel.
+            (double W, double H) Size(double pw, double ph) => pw < 1 || ph < 1 ? (0, 0)
+                : ((pw - Get("cropLeft") - Get("cropRight")) * Math.Abs(Get("scaleX")), (ph - Get("cropTop") - Get("cropBottom")) * Math.Abs(Get("scaleY")));
+            var seen = Size(sourceW, sourceH);
+            var game = Size(target.GameWidth, target.GameHeight);
+            var full = new[] { seen, game, Size(target.ScreenWidth, target.ScreenHeight) }.FirstOrDefault(r =>
+                r.W <= canvasW * 1.01 && r.H <= canvasH * 1.01 && (r.W >= canvasW * 0.99 || r.H >= canvasH * 0.99));
+            (w, h) = full.W > 0 ? full : seen.W * seen.H >= game.W * game.H ? seen : game;
         }
         if (w < 16 || h < 16) return t;
         foreach (var key in new[] { "positionX", "positionY", "rotation" }) t[key] = Get(key);
@@ -330,6 +348,15 @@ internal static class ObsSetup
         t["boundsWidth"] = w;
         t["boundsHeight"] = h;
         return t;
+    }
+
+    /// <summary>Whether the item covers the whole canvas (a pixel of rounding is allowed).</summary>
+    private static bool Fills(JsonObject t, double canvasW, double canvasH)
+    {
+        if (t == null) return true;
+        bool box = (string)t["boundsType"] != "OBS_BOUNDS_NONE";
+        double w = (double?)t[box ? "boundsWidth" : "width"] ?? 0, h = (double?)t[box ? "boundsHeight" : "height"] ?? 0;
+        return w < 1 || h < 1 || w >= canvasW * 0.99 && h >= canvasH * 0.99;
     }
 
     /// <summary>Without a game source in the scene: directly above the topmost visible picture that fills the canvas

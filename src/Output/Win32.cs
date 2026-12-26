@@ -21,6 +21,7 @@ internal static unsafe class Win32
 
     [StructLayout(LayoutKind.Sequential)] internal struct RECT { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)] internal struct POINT { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] internal struct MONITORINFO { public int cbSize; public RECT rcMonitor, rcWork; public uint dwFlags; }
     [StructLayout(LayoutKind.Sequential)] internal struct MSG { public IntPtr hwnd; public uint message; public IntPtr wParam, lParam; public uint time; public POINT pt; public uint priv; }
     [StructLayout(LayoutKind.Sequential)] internal struct PAINTSTRUCT { public IntPtr hdc; public int fErase; public RECT rcPaint; public int fRestore, fIncUpdate; public fixed byte reserved[32]; }
     [StructLayout(LayoutKind.Sequential)] internal struct MINMAXINFO { public POINT reserved, maxSize, maxPosition, minTrackSize, maxTrackSize; }
@@ -70,6 +71,8 @@ internal static unsafe class Win32
     [DllImport("user32.dll")] internal static extern int EnumWindows(IntPtr proc, IntPtr param);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] internal static extern int GetClassNameW(IntPtr h, char* name, int max);
     [DllImport("user32.dll")] internal static extern int IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] internal static extern IntPtr MonitorFromWindow(IntPtr h, uint flags);
+    [DllImport("user32.dll")] internal static extern int GetMonitorInfoW(IntPtr monitor, ref MONITORINFO info);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] internal static extern int GetWindowLong(IntPtr h, int index);
 
     [DllImport("user32.dll")] internal static extern IntPtr GetDC(IntPtr h);

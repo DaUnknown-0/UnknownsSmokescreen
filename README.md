@@ -18,6 +18,7 @@ Diese Mod steht in keiner Verbindung zu Innersloth LLC. Among Us und zugehörige
 - Legt in der aktuellen OBS-Szene die Quelle "Smokescreen Stream" an. Ein zweiter Klick legt keine zweite an, sondern prüft und berichtigt die vorhandene.
 - Zeigt die Szene schon das echte Spiel (Spiel- oder Fensteraufnahme von Among Us, Aufnahme beliebiger Vollbildprogramme), bekommt die neue Quelle dessen Platz, Größe und Ebene. Kamera, Chat und Alerts bleiben davor. Die alte Quelle wird **ausgeblendet, nicht gelöscht**. Hatte sie den Spielton, übernimmt ihn die neue.
 - Sonst füllt sie die ganze Leinwand, über dem Hintergrund und unter dem Rest.
+- Füllt die Quelle die Szene nicht, sagt das Menü es und zeigt den Knopf **Make it fill the whole scene**. Von selbst ändert die Mod die Größe einer vorhandenen Quelle nicht, sie kann ja Absicht sein.
 - Warnt, wenn eine Bildschirmaufnahme sichtbar ist oder andere Szenen noch das echte Spiel zeigen.
 
 Die Mod spricht dafür mit der WebSocket-Schnittstelle, die OBS seit Version 28 mitbringt, nur auf diesem Rechner (127.0.0.1) und nur nach dem Klick. Port und Passwort liest sie aus den Einstellungen von OBS, speichert sie nicht und schreibt sie in kein Log.
