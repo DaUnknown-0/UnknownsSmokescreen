@@ -15,11 +15,13 @@ namespace UnknownsSmokescreen.Masking;
 internal static class VisionShadow
 {
     private static readonly int LightRadiusId = Shader.PropertyToID("_LightRadius");
+    private static readonly int ConeSizeId = Shader.PropertyToID("_FlashlightSize");
     private static readonly int MainTexId = Shader.PropertyToID("_MainTex");
 
     private static ShadowCollab collab;
     private static Material cutaway;
-    private static float radius;
+    private static float radius, coneSize;
+    private static bool cone;
     private static bool pending;
     private static RenderTexture own;
     private static long nextLookup;
@@ -31,7 +33,7 @@ internal static class VisionShadow
         pending = false;
     }
 
-    internal static void Prepare(LightSource light, float crewRadius)
+    internal static void Prepare(LightSource light, float crewRadius, bool withCone, float coneWidth)
     {
         pending = false;
         cutaway = null;
@@ -52,6 +54,9 @@ internal static class VisionShadow
             if (!PassState.Alive(collab)) throw new System.InvalidOperationException("kein Schattenaufbau");
         }
         radius = crewRadius;
+        cone = withCone;
+        // so rechnet das Spiel die Breite in LightSource.Update um; die Richtung (_FlashlightAngle) schreibt es immer
+        coneSize = Mathf.Clamp(coneWidth * 2f * (crewRadius + 0.249f), 0f, crewRadius + 0.249f);
         pending = true;
     }
 
@@ -77,6 +82,8 @@ internal static class VisionShadow
             own.Create();
         }
         PassState.Float(cutaway, LightRadiusId, radius);
+        PassState.Keyword(cutaway, LightSource.FLASHLIGHT_KEYWORD, cone);
+        if (cone) PassState.Float(cutaway, ConeSizeId, coneSize);
         cam.targetTexture = own;
         try { cam.Render(); }
         finally { cam.targetTexture = real; }

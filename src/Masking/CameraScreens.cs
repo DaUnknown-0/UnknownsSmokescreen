@@ -25,7 +25,6 @@ internal static class CameraScreens
     private static IntPtr scannedGame;
     private static readonly List<Feed> active = new();
     private static Camera proxy;
-    internal static int ActiveFeeds => active.Count;
 
     /// <summary>Merkt sich für das offene Minispiel, welche Materialien eine Kamera-Textur zeigen.</summary>
     internal static void Collect(Minigame game)

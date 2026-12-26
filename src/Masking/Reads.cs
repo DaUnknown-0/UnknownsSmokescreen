@@ -69,6 +69,14 @@ internal sealed class Children
 
     internal static void Clear() => cache.Clear();
 
+    /// <summary>Namen der direkten Kinder einer Vorlage.</summary>
+    internal static HashSet<string> NamesOf(Transform t)
+    {
+        var set = new HashSet<string>();
+        for (int i = 0, n = t.childCount; i < n; i++) set.Add(t.GetChild(i).name);
+        return set;
+    }
+
     /// <summary>Stand dieses Bildes; <paramref name="t"/> muss leben.</summary>
     internal static Children Of(Transform t)
     {

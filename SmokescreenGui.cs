@@ -5,7 +5,8 @@
 // gehört nicht dazu und erscheint dort nie. Im Durchgang "copy" (Hauptmenü, Lobby, Endbildschirm) wird dagegen
 // das fertige Spielbild übernommen, und darin steckt alles, was in diesem Bild per IMGUI gezeichnet wurde.
 // Deshalb:
-//   - die Zustandsanzeige erscheint nur, solange die öffentliche Fassung im Durchgang "mask" entsteht,
+//   - bei offenem Menü entsteht die öffentliche Fassung überall im Durchgang "mask" (MaskRunner.OnlyForMenu),
+//   - die Zustandsanzeige erscheint nur, solange sie ohnehin so entsteht,
 //   - in jedem Bild, in dem hier etwas gezeichnet wurde, merkt sich der Controller das (GuiDrawnFrame) und
 //     schickt bei "copy" das Standbild statt des Bildes.
 // Die Komponente ist abgeschaltet (kein OnGUI, keine Kosten), solange weder Menü noch Anzeige sichtbar sind.
@@ -27,11 +28,10 @@ public class SmokescreenGui : MonoBehaviour
     /// <summary>Settings menu is open.</summary>
     public static bool Open { get; private set; }
 
-    private static GUIStyle label, small, button, title, status, box, reportHead, reportLine;
+    private static GUIStyle label, small, button, title, status, box, reportHead, reportLine, state;
     private static Texture2D panel;
     private static float styleScale = -1;
     private static Rect menuRect;
-    private static int menuOpenedFrame;
 
     private void Awake()
     {
@@ -45,13 +45,13 @@ public class SmokescreenGui : MonoBehaviour
     public static void Show()
     {
         Open = true;
-        menuOpenedFrame = Time.frameCount;
         UpdateEnabled();
     }
 
     public static void Close()
     {
         Open = false;
+        Preview.Release();
         UpdateEnabled();
     }
 
@@ -72,7 +72,7 @@ public class SmokescreenGui : MonoBehaviour
     /// keeps looking as usual.</summary>
     private static bool StatusWanted =>
         StreamController.Active && SmokescreenPlugin.StatusOverlay.Value && StreamController.LastMode == "mask"
-        && !UnknownsSmokescreen.Masking.PatchNotes.Open;
+        && !UnknownsSmokescreen.Masking.PatchNotes.Open && !MaskRunner.OnlyForMenu;
 
     /// <summary>Windows 7 without desktop composition (Basic theme): a covered window has no surface of its own, so a
     /// window capture of the stream window reads the screen above it, which is the real game. The mod cannot prevent
@@ -174,6 +174,7 @@ public class SmokescreenGui : MonoBehaviour
         button.padding.left = (int)(14 * s);
         reportHead = new GUIStyle(label) { fontSize = (int)(18 * s), fontStyle = FontStyle.Bold, wordWrap = true };
         reportLine = new GUIStyle(label) { fontSize = (int)(16 * s), wordWrap = true };
+        state = new GUIStyle(label) { wordWrap = true };
         status = new GUIStyle(label) { fontSize = (int)(15 * s) };
         status.normal.textColor = new Color(0.8f, 0.83f, 0.88f);
     }
@@ -197,6 +198,7 @@ public class SmokescreenGui : MonoBehaviour
         catch (Exception e)
         {
             SmokescreenPlugin.Logger.LogWarning("Menu: " + e.Message);
+            StreamController.GuiDrawnFrame = Time.frameCount;       // vielleicht steht schon ein Teil des Menüs im Bild
             Open = false;
             enabled = false;
         }
@@ -285,6 +287,13 @@ public class SmokescreenGui : MonoBehaviour
         }
     }
 
+    private static Color StateColor()
+    {
+        if (!StreamController.Active || StreamController.Paused) return new Color(0.75f, 0.78f, 0.82f);
+        var o = StreamController.Output;
+        return o != null && StreamController.LastStillReason == null && !o.ShowingStill ? new Color(0.45f, 0.86f, 0.5f) : new Color(1f, 0.82f, 0.4f);
+    }
+
     private static void DrawMenu(Event ev)
     {
         float s = styleScale;
@@ -292,12 +301,21 @@ public class SmokescreenGui : MonoBehaviour
         var report = ObsSetup.Report;
         bool canFill = report != null && report.CanFill && !ObsSetup.Busy;
         float reportH = ReportHeight(report, s) + (canFill ? row : 0);
-        float h = pad * 2 + 44 * s + row * 8 + reportH + 78 * s;
+        float previewW = 320 * s, previewH = previewW * Preview.Ratio;
+        float h = pad * 2 + 44 * s + previewH + 12 * s + row * 8 + reportH + 78 * s;
         menuRect = new Rect((Screen.width - w) / 2f, (Screen.height - h) / 2f, w, h);
         GUI.Box(menuRect, GUIContent.none, box);
         float x = menuRect.x + pad, y = menuRect.y + pad, bw = w - pad * 2;
         GUI.Label(new Rect(x, y, bw, 40 * s), $"{SmokescreenPlugin.Name} v{SmokescreenPlugin.Version}", title);
         y += 44 * s;
+
+        // What the stream window shows right now, and why
+        Preview.Draw(new Rect(x, y, previewW, previewH), s);
+        float side = x + previewW + 16 * s;
+        GUI.Label(new Rect(side, y, bw - previewW - 16 * s, 26 * s), "Stream window", small);
+        state.normal.textColor = StateColor();
+        GUI.Label(new Rect(side, y + 26 * s, bw - previewW - 16 * s, previewH - 26 * s), StateText(), state);
+        y += previewH + 12 * s;
 
         // 0 Add to OBS
         if (GUI.Button(new Rect(x, y, bw, row - 8 * s), ObsSetup.Busy ? "Stop waiting for OBS" : "Add to OBS", button)) ClickObs();
@@ -315,8 +333,8 @@ public class SmokescreenGui : MonoBehaviour
         if (GUI.Button(new Rect(x, y, bw, row - 8 * s), $"Status line in game window: {(SmokescreenPlugin.StatusOverlay.Value ? "on" : "off")}", button))
             SmokescreenPlugin.StatusOverlay.Value = !SmokescreenPlugin.StatusOverlay.Value;
         y += row;
-        // 4 Private role sounds
-        if (GUI.Button(new Rect(x, y, bw, row - 8 * s), $"Mute private role sounds while streaming: {(SmokescreenPlugin.MuteRoleSounds.Value ? "on" : "off")}", button))
+        // 4 Private sounds (roles, other mods)
+        if (GUI.Button(new Rect(x, y, bw, row - 8 * s), $"Mute private sounds while streaming: {(SmokescreenPlugin.MuteRoleSounds.Value ? "on" : "off")}", button))
             SmokescreenPlugin.MuteRoleSounds.Value = !SmokescreenPlugin.MuteRoleSounds.Value;
         y += row;
         // 5 Show stream window

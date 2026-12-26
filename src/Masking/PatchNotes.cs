@@ -81,7 +81,7 @@ internal static class PatchNotes
                 resolved = true;
                 try
                 {
-                    var t = AccessTools.TypeByName(type);
+                    var t = ModTypes.Find(type);
                     var getter = t != null ? AccessTools.PropertyGetter(t, "Instance") : null;
                     if (getter != null && getter.IsStatic) instance = (Func<object>)getter.CreateDelegate(typeof(Func<object>));
                     root = t != null ? Peek.Of<GameObject>(AccessTools.Field(t, field)) : null;
@@ -133,7 +133,7 @@ internal static class PatchNotes
         if (!resolved)
         {
             resolved = true;
-            var t = AccessTools.TypeByName("HostFixPlugin.HostFixUpdater");
+            var t = ModTypes.Find("HostFixPlugin.HostFixUpdater");
             if (t != null)
             {
                 updaterInstance = AccessTools.Property(t, "Instance");

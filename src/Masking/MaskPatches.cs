@@ -21,7 +21,7 @@ internal static class MaskPatches
         foreach (var t in new[] { typeof(IntroSeen), typeof(IntroRole), typeof(IntroPlayer), typeof(IntroGone), typeof(EndScreenSeen),
                                   typeof(FlashSeen), typeof(ArrowSeen), typeof(ArrowUpdateSeen), typeof(KillOverlaySeen), typeof(SealSeen), typeof(SealsPublic),
                                   typeof(ChatRpcSeen), typeof(ChatOwnSeen), typeof(ChatAdded), typeof(ChatNoteAdded),
-                                  typeof(AnnouncementSeen) })
+                                  typeof(AnnouncementSeen), typeof(HudSeen) })
         {
             try { h.CreateClassProcessor(t).Patch(); }
             catch (Exception e)

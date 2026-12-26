@@ -37,7 +37,7 @@ public class SmokescreenPlugin : BasePlugin
 {
     public const string Guid = "com.daunknown.smokescreen";
     public const string Name = "Unknown's Smokescreen";
-    public const string Version = "1.0.1.4";
+    public const string Version = "1.1.0";
 
     internal static ManualLogSource Logger;
 
@@ -59,6 +59,7 @@ public class SmokescreenPlugin : BasePlugin
         PublicFrame.Enabled = false;
         AddComponent<StreamController>();
         AddComponent<SmokescreenGui>();
+        OfferToOtherMods();
 
         var harmony = new Harmony(Guid);
         foreach (var type in new[] { typeof(SmokescreenVersionLine), typeof(OptionsMenuButton), typeof(RoleSoundPlay), typeof(RoleSoundPlayAtPosition) })
@@ -66,7 +67,18 @@ public class SmokescreenPlugin : BasePlugin
             try { harmony.CreateClassProcessor(type).Patch(); }
             catch (Exception e) { Log.LogWarning($"Patch {type.Name} failed: {e.Message}"); }
         }
+        AddComponent<SmokescreenUpdater>();
         Log.LogInfo($"{Name} v{Version} loaded. Activation: {Activation.Value}, menu key {MenuKey.Value}, pause key {PauseKey.Value}.");
+    }
+
+    /// <summary>Other mods report what only this player may see or hear, without a reference to this mod. The names are a
+    /// contract with their side of it (Shared/StreamPrivate.cs).</summary>
+    private static void OfferToOtherMods()
+    {
+        var domain = AppDomain.CurrentDomain;
+        domain.SetData("UnknownsSmokescreen.HideTree", new Action<GameObject>(PublicFrame.RegisterPrivateTree));
+        domain.SetData("UnknownsSmokescreen.HideRenderer", new Action<Renderer>(PublicFrame.RegisterPrivate));
+        domain.SetData("UnknownsSmokescreen.MutePrivateSounds", new Func<bool>(() => StreamController.Active && MuteRoleSounds.Value));
     }
 
     // ---- Config ------------------------------------------------------------------------------------------------
@@ -74,7 +86,9 @@ public class SmokescreenPlugin : BasePlugin
     private void BindConfig()
     {
         // Read before binding: does the file already contain the new key? If not, the values of 1.0.0 decide.
+        // The first Bind saves the file and drops the comments of entries that are not bound yet, so the pause key too.
         bool hasActivation = FileHasKey(Config.ConfigFilePath, "General", "Activation");
+        bool oldPauseKey = HasUnchangedOldPauseKey(Config.ConfigFilePath);
 
         // 1.0.0 keys: read once for the migration, then removed from the file. Every other entry of 1.0.0
         // (sections Mask, Overlay, Capture, Viewers, Profiles, Diagnostics) is not bound and has no effect.
@@ -97,12 +111,42 @@ public class SmokescreenPlugin : BasePlugin
         Config.Remove(oldOnlyStreamer.Definition);
 
         MenuKey = Config.Bind("General", "MenuKey", KeyCode.F3, "Opens the Smokescreen settings menu (also reachable through the game's options menu).");
-        PauseKey = Config.Bind("General", "PauseKey", KeyCode.F7, "Pauses the stream window: it shows the still image until the key is pressed again.");
+        PauseKey = Config.Bind("General", "PauseKey", KeyCode.F5, "Pauses the stream window: it shows the still image until the key is pressed again.");
+        if (oldPauseKey)
+        {
+            PauseKey.Value = KeyCode.F5;
+            Log.LogInfo("Config: PauseKey moved from F7 to F5 (F7 opens Role Control).");
+        }
         StatusOverlay = Config.Bind("General", "StatusOverlay", true, "Shows a small status line in the game window (never in the stream window).");
         MuteRoleSounds = Config.Bind("Audio", "NeutralRoleSounds", true,
-            "While the stream window runs, private ability sounds of The Other Roles (hack, bite, shield, track ...) are not played, " +
-            "for you either: the recording software takes the sound from the game itself, so they would give your role away.");
+            "While the stream window runs, sounds that only you would hear are not played, for you either: private ability sounds of " +
+            "The Other Roles (hack, bite, shield, track ...) and private sounds of other mods that ask Smokescreen first (for example the " +
+            "Unknown's mods). The recording software takes the sound from the game itself, so they would give your role away.");
         Config.Save();
+    }
+
+    /// <summary>Up to 1.0.1 the pause key was F7 by default, which is also the key of Role Control. True while the file still has
+    /// F7 from that time: BepInEx writes the default above every value, so an F7 the player picked later is told apart.</summary>
+    internal static bool HasUnchangedOldPauseKey(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return false;
+            string section = null, standard = null;
+            foreach (var raw in File.ReadLines(path))
+            {
+                var line = raw.Trim();
+                if (line.StartsWith("# Default value:", StringComparison.Ordinal)) { standard = line.Substring(16).Trim(); continue; }
+                if (line.Length == 0 || line[0] == '#') continue;
+                if (line[0] == '[' && line[line.Length - 1] == ']') { section = line.Substring(1, line.Length - 2).Trim(); continue; }
+                int eq = line.IndexOf('=');
+                if (eq > 0 && section == "General" && line.Substring(0, eq).Trim() == "PauseKey")
+                    return line.Substring(eq + 1).Trim() == "F7" && standard == "F7";
+                standard = null;
+            }
+        }
+        catch (Exception e) { Logger?.LogWarning("Config check failed: " + e.Message); }
+        return false;
     }
 
     /// <summary>Plain text check of a BepInEx config file: is <paramref name="key"/> set in [<paramref name="section"/>]?</summary>

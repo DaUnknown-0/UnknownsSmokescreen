@@ -62,7 +62,8 @@ internal static class Names
             total++;
             if (t.Complete) done++;
         }
-        return (done, total);
+        // Zuteilung geleert (Copycat ohne Aufgaben, tote neutrale Rollen): die gemerkte zählt
+        return total > 0 ? (done, total) : OwnTasks.Count();
     }
 
     private static string TaskInfo(int done, int total) => total > 0 ? $"<color=#FAD934FF>({done}/{total})</color>" : "";
@@ -112,6 +113,8 @@ internal static class Names
                 string h = hint.ToString();
                 if (!string.IsNullOrWhiteSpace(h)) s = s.Replace(h, "");
             }
+            OwnTasks.Read(p);
+            if (OwnTasks.Differs) s = OwnTasks.Rebuild(s);
             string head = ghost ? "<color=#FF0000FF>" + ghostCrew + "</color>\n" : "";
             return head + Helpers.cs(Color.white, CrewTaskLine) + "\n" + s.Trim('\r', '\n');
         }

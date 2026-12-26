@@ -2,10 +2,12 @@
 //
 // Anmeldestelle für andere Mods: Renderer (oder ganze Teilbäume), die nur der lokale Spieler wegen seiner Rolle
 // sieht, fehlen im öffentlichen Durchgang. Eine Mod meldet sie über PublicFrame.RegisterPrivate an, ohne
-// Smokescreen fest zu referenzieren (Reflection auf den Typ "UnknownsSmokescreen.Masking.PublicFrame").
+// Smokescreen fest zu referenzieren: über die Delegaten im AppDomain (Shared/StreamPrivate.cs, seit 1.1.0) oder per
+// Reflection auf den Typ "UnknownsSmokescreen.Masking.PublicFrame".
 // Zerstörte Einträge räumen sich beim nächsten Durchgang selbst. Nur auf dem Unity-Hauptthread aufrufen.
 using System;
 using System.Collections.Generic;
+using HarmonyLib;
 using UnityEngine;
 
 namespace UnknownsSmokescreen.Masking;
@@ -18,9 +20,26 @@ internal static class PrivateRegistry
 
     internal static int Count => renderers.Count + trees.Count;
 
+    // Apply() räumt nur im öffentlichen Durchgang auf. Läuft keiner (Stream-Fenster aus), wüchsen die Listen mit jedem
+    // gemeldeten Effekt der Sitzung: deshalb räumen sie sich auch beim Wachsen auf.
+    private static int sweepAt = 256;
+
+    private static void Sweep()
+    {
+        if (Count < sweepAt) return;
+        dead.Clear();
+        foreach (var kv in renderers) if (!PassState.Alive(kv.Value)) dead.Add(kv.Key);
+        foreach (var k in dead) renderers.Remove(k);
+        dead.Clear();
+        foreach (var kv in trees) if (!PassState.Alive(kv.Value)) dead.Add(kv.Key);
+        foreach (var k in dead) trees.Remove(k);
+        sweepAt = Math.Max(256, Count * 2);
+    }
+
     internal static void Add(Renderer r)
     {
         if (!PassState.Alive(r)) return;
+        Sweep();
         renderers[r.Pointer] = r;
     }
 
@@ -32,6 +51,7 @@ internal static class PrivateRegistry
     internal static void Add(GameObject go)
     {
         if (!PassState.Alive(go)) return;
+        Sweep();
         trees[go.Pointer] = go;
     }
 
@@ -65,6 +85,29 @@ internal static class PrivateRegistry
         }
     }
 
+    private static AccessTools.FieldRef<GameObject> rolePanel;
+    private static GameObject lastRolePanel;
+    private static bool rolePanelSought;
+
+    /// <summary>Das Fenster von Role Control nennt die erzwungenen Rollen und liegt auch in der Lobby offen. Fassungen, die
+    /// es nicht selbst anmelden, meldet diese Methode an, bevor es zum ersten Mal in einem Bild steht.</summary>
+    internal static void Watch()
+    {
+        if (!rolePanelSought)
+        {
+            rolePanelSought = true;
+            var type = ModTypes.Find("ForceImpostorMod.RoleControlUI");
+            var field = type == null ? null : AccessTools.Field(type, "panel");
+            if (field != null && field.IsStatic && field.FieldType == typeof(GameObject)) rolePanel = AccessTools.StaticFieldRefAccess<GameObject>(field);
+            else if (type != null) MaskLog.Warn("Role Control: Fenster nicht gefunden.");
+        }
+        if (rolePanel == null) return;
+        var now = rolePanel();
+        if (ReferenceEquals(now, lastRolePanel)) return;
+        lastRolePanel = now;
+        Add(now);
+    }
+
     /// <summary>Ist gerade ein gemeldeter Renderer im echten Bild zu sehen? Dann darf auch außerhalb einer Runde
     /// (Lobby, Menü) nicht das fertige Spielbild übernommen werden.</summary>
     internal static bool AnyDrawn()
@@ -73,7 +116,8 @@ internal static class PrivateRegistry
         foreach (var r in renderers.Values)
             if (PassState.Alive(r) && r.IsInScene() && PassState.IsDrawn(r)) return true;
         foreach (var go in trees.Values)
-            if (PassState.Alive(go) && go.IsInScene()) return true;
+            if (PassState.Alive(go) && go.IsInScene())
+                foreach (var r in Trees.Of(go)) if (PassState.IsDrawn(r)) return true;
         return false;
     }
 }

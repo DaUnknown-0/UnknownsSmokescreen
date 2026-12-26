@@ -1,6 +1,6 @@
 // Unknown's Smokescreen, Baustein "Maske". Copyright (C) 2026 DaUnknown-0. GPL-3.0-or-later.
 //
-// Zwillinge: Kopien von Texten und Bildern, die öffentlich anders aussehen müssen (Name, Rollenzeile,
+// Zwillinge: Kopien von Texten, die öffentlich anders aussehen müssen (Name, Rollenzeile,
 // Taskliste, Intro). Ein Zwilling liegt unter einer eigenen Wurzel (nicht unter dem Original, damit
 // FindChild/GetComponentsInChildren anderer Mods ihn nicht finden), wird nur im öffentlichen Durchgang
 // gezeichnet und folgt dem Original in Lage, Größe und Alpha. Sein Text wird nur gesetzt, wenn sich der
@@ -28,19 +28,11 @@ internal static class Twins
         public int UsedFrame;
     }
 
-    private sealed class SpriteTwin
-    {
-        public SpriteRenderer Original;
-        public SpriteRenderer Copy;
-        public int UsedFrame;
-    }
-
     private static GameObject root;
     private static int rootScene = -1;
     private static readonly Dictionary<IntPtr, TextTwin> texts = new();
-    private static readonly Dictionary<IntPtr, SpriteTwin> sprites = new();
     private static readonly List<IntPtr> dead = new();
-    internal static int Count => texts.Count + sprites.Count;
+    internal static int Count => texts.Count;
 
     private static Transform Root()
     {
@@ -57,9 +49,7 @@ internal static class Twins
     internal static void Clear()
     {
         foreach (var t in texts.Values) if (PassState.Alive(t.Copy)) UnityEngine.Object.Destroy(t.Copy.gameObject);
-        foreach (var s in sprites.Values) if (PassState.Alive(s.Copy)) UnityEngine.Object.Destroy(s.Copy.gameObject);
         texts.Clear();
-        sprites.Clear();
         if (PassState.Alive(root)) UnityEngine.Object.Destroy(root);
         root = null;
     }
@@ -76,22 +66,6 @@ internal static class Twins
             if (PassState.Alive(t.Copy)) UnityEngine.Object.Destroy(t.Copy.gameObject);
             texts.Remove(k);
         }
-        dead.Clear();
-        foreach (var kv in sprites)
-            if (!PassState.Alive(kv.Value.Original) || !PassState.Alive(kv.Value.Copy) || frame - kv.Value.UsedFrame > 600) dead.Add(kv.Key);
-        foreach (var k in dead)
-        {
-            var s = sprites[k];
-            if (PassState.Alive(s.Copy)) UnityEngine.Object.Destroy(s.Copy.gameObject);
-            sprites.Remove(k);
-        }
-    }
-
-    private static void Follow(Transform from, Transform to)
-    {
-        to.SetPos(from.Pos());
-        to.SetRot(from.Rot());
-        to.SetScale(from.WorldScale());
     }
 
     // Der Zwilling liegt unter einer eigenen Wurzel im Nullpunkt; außer hier bewegt ihn niemand.
@@ -126,15 +100,17 @@ internal static class Twins
     }
 
     /// <summary>Öffentlich soll <paramref name="original"/> den Text <paramref name="publicText"/> in
-    /// <paramref name="rgb"/> zeigen (Alpha folgt dem Original). Gleicht der echte Text schon, passiert nichts.</summary>
-    internal static void Text(TMP_Text original, string publicText, Color rgb, int frame, string realText = null, bool evenIfHidden = false)
+    /// <paramref name="rgb"/> zeigen (Alpha folgt dem Original, außer <paramref name="alpha"/> ist gesetzt). Gleicht der
+    /// echte Text schon, passiert nichts.</summary>
+    internal static void Text(TMP_Text original, string publicText, Color rgb, int frame, string realText = null, bool evenIfHidden = false, float alpha = -1f)
     {
         bool visible = Visible(original);
         if (!visible && !evenIfHidden) return;
         if (!visible) realText = "";
         realText ??= Texts.Of(original);
         var color = Texts.ColorOf(original);
-        if (realText == publicText && Same(color, rgb)) return;
+        if (alpha >= 0f) color.a = alpha;       // eigener Wert: immer die Kopie zeigen, auch bei gleichem Text
+        else if (realText == publicText && Same(color, rgb)) return;
         bool found = texts.TryGetValue(original.Pointer, out var twin) && PassState.Alive(twin.Copy);
         // Original samt Untermeshes (Ersatzschriften, z. B. Herz) im öffentlichen Durchgang aus
         if (visible) Trees.Hide(found ? twin.OriginalGo : original.gameObject);
@@ -174,6 +150,16 @@ internal static class Twins
         if (CopyOf(original, frame) is not null) Follow(texts[original.Pointer]);
     }
 
+    /// <summary>Die Kopie dieses Bildes an eine eigene Stelle setzen; im nächsten Bild folgt sie wieder dem Original.</summary>
+    internal static void Place(TMP_Text original, int frame, Vector3 pos, Vector3 scale)
+    {
+        if (CopyOf(original, frame) is null) return;
+        var twin = texts[original.Pointer];
+        twin.Copy.SetPos(pos);
+        twin.Copy.SetScale(scale);
+        twin.Placed = false;
+    }
+
     private static bool Same(Color a, Color b) => Mathf.Abs(a.r - b.r) < 0.004f && Mathf.Abs(a.g - b.g) < 0.004f && Mathf.Abs(a.b - b.b) < 0.004f;
 
     private static TextTwin Create(TMP_Text original)
@@ -206,43 +192,4 @@ internal static class Twins
             return null;
         }
     }
-
-    /// <summary>Öffentlich soll <paramref name="original"/> in <paramref name="tint"/> erscheinen (Alpha folgt dem
-    /// Original). Für Flächen, deren Farbe die Rolle zeigt (Intro-Balken).</summary>
-    internal static void Sprite(SpriteRenderer original, Color tint, int frame)
-    {
-        if (!PassState.Alive(original) || !original.isVisible && !original.IsInScene()) return;
-        if (!PassState.IsDrawn(original) || !original.gameObject.activeInHierarchy) return;
-        if (!sprites.TryGetValue(original.Pointer, out var twin) || !PassState.Alive(twin.Copy))
-        {
-            try
-            {
-                var go = new GameObject("SmokescreenTwinSprite") { layer = original.gameObject.layer };
-                go.transform.SetParent(Root(), false);
-                var copy = go.AddComponent<SpriteRenderer>();
-                copy.sharedMaterial = new Material(original.sharedMaterial);
-                copy.sortingLayerID = original.sortingLayerID;
-                copy.sortingOrder = original.sortingOrder;
-                twin = new SpriteTwin { Original = original, Copy = copy };
-                sprites[original.Pointer] = twin;
-                PassState.Park(copy);
-            }
-            catch (Exception e) { MaskLog.Warn("Bildzwilling: " + e.Message); return; }
-        }
-        twin.UsedFrame = frame;
-        var c = twin.Copy;
-        c.sprite = original.sprite;
-        c.drawMode = original.drawMode;
-        if (original.drawMode != SpriteDrawMode.Simple) c.size = original.size;
-        c.flipX = original.flipX; c.flipY = original.flipY;
-        Follow(original.transform, c.transform);
-        var oc = original.color;
-        var mc = original.sharedMaterial != null && original.sharedMaterial.HasProperty(ColorId) ? original.sharedMaterial.GetColor(ColorId) : UnityEngine.Color.white;
-        c.color = new Color(tint.r, tint.g, tint.b, oc.a * mc.a);
-        if (c.sharedMaterial.HasProperty(ColorId)) c.sharedMaterial.SetColor(ColorId, UnityEngine.Color.white);
-        PassState.Hide(original);
-        PassState.Show(c);
-    }
-
-    private static readonly int ColorId = Shader.PropertyToID("_Color");
 }

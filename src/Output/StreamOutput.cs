@@ -94,6 +94,14 @@ public sealed class StreamOutput : IDisposable
     /// <summary>Kurzname des laufenden Wegs: "gpu", "memory" oder "still".</summary>
     public string PathKey => current switch { OutputMode.Gpu => "gpu", OutputMode.Memory => "memory", _ => "still" };
 
+    /// <summary>Text des Standbilds: "Stream paused", wenn der Nutzer angehalten hat, sonst "One moment".</summary>
+    public bool Paused
+    {
+        get => paused;
+        set { paused = value; window?.SetPaused(value); }
+    }
+    private bool paused;
+
     /// <summary>Letzter Grund für Standbild oder Wegwechsel.</summary>
     public string Reason => reason;
 
@@ -169,18 +177,6 @@ public sealed class StreamOutput : IDisposable
     /// <summary>Gleichbedeutend mit Present(null).</summary>
     public void PresentInvalid(string why = null) => Invalid(why ?? "no valid frame");
 
-    /// <summary>Nur für Tests: "gpu", "memory" oder "window".</summary>
-    public void ForceFailure(string what)
-    {
-        switch (what)
-        {
-            case "gpu": GpuPath.ForceFail = 1; break;
-            case "memory": memory.ForceFail = 1; break;
-            case "window": window?.DestroyForTest(); break;
-        }
-        info($"[Output] test: forced failure '{what}'");
-    }
-
     public void Shutdown()
     {
         if (shutdown) return;
@@ -250,7 +246,7 @@ public sealed class StreamOutput : IDisposable
     private void GpuFailed(int code, string text, bool fromRenderThread)
     {
         gpuFailures++;
-        bool permanent = code == GpuPath.E_FORCED || code == GpuPath.E_FORMAT
+        bool permanent = code == GpuPath.E_FORMAT
             || code == unchecked((int)0x887A0005) || code == unchecked((int)0x887A0007) || code == unchecked((int)0x887A0006)
             || gpuFailures >= 3;
         if (permanent) gpuDisabled = true;
@@ -314,6 +310,7 @@ public sealed class StreamOutput : IDisposable
             return;
         }
         window = win;
+        win.SetPaused(paused);
         GpuPath.Target = win;
         win.SetMode(current);
         FlushLogs();
