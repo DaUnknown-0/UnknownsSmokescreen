@@ -7,7 +7,6 @@
 // Zerstörte Einträge räumen sich beim nächsten Durchgang selbst. Nur auf dem Unity-Hauptthread aufrufen.
 using System;
 using System.Collections.Generic;
-using HarmonyLib;
 using UnityEngine;
 
 namespace UnknownsSmokescreen.Masking;
@@ -83,29 +82,6 @@ internal static class PrivateRegistry
             }
             foreach (var k in dead) trees.Remove(k);
         }
-    }
-
-    private static AccessTools.FieldRef<GameObject> rolePanel;
-    private static GameObject lastRolePanel;
-    private static bool rolePanelSought;
-
-    /// <summary>Das Fenster des Host-Werkzeugs nennt die erzwungenen Rollen und liegt auch in der Lobby offen. Fassungen, die
-    /// es nicht selbst anmelden, meldet diese Methode an, bevor es zum ersten Mal in einem Bild steht.</summary>
-    internal static void Watch()
-    {
-        if (!rolePanelSought)
-        {
-            rolePanelSought = true;
-            var type = ModTypes.Find("ForceImpostorMod.RoleControlUI");
-            var field = type == null ? null : AccessTools.Field(type, "panel");
-            if (field != null && field.IsStatic && field.FieldType == typeof(GameObject)) rolePanel = AccessTools.StaticFieldRefAccess<GameObject>(field);
-            else if (type != null) MaskLog.Warn("Host-Werkzeug: Fenster nicht gefunden.");
-        }
-        if (rolePanel == null) return;
-        var now = rolePanel();
-        if (ReferenceEquals(now, lastRolePanel)) return;
-        lastRolePanel = now;
-        Add(now);
     }
 
     /// <summary>Ist gerade ein gemeldeter Renderer im echten Bild zu sehen? Dann darf auch außerhalb einer Runde

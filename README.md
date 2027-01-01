@@ -1,5 +1,9 @@
 # Unknown's Smokescreen
 
+> **Unknown's Smokescreen geht in Rust weiter: [Smokescreen-rust](https://github.com/DaUnknown-0/Smokescreen-rust).** Version 1.1.1 ist die letzte in C#. Sie holt die Rust-Fassungen aller
+> installierten Mods von uns selbst und bittet um einen Neustart, deine Einstellungen bleiben. Klappt ein Start nicht, kommen die C#-Mods zurück.
+> Für das 64-Bit-Spiel (Epic Games, Microsoft Store) gibt es keine Rust-Fassung, dort bleibt es bei 1.1.1.
+
 Lokaler Stream-Schutz für [The Other Roles](https://github.com/TheOtherRolesAU/TheOtherRoles). Die Mod öffnet ein zweites Fenster, das **Stream-Fenster**. Es zeigt dein Spiel in einer öffentlichen Fassung, in der du immer ein gewöhnlicher **Crewmate** bist. Du nimmst in OBS dieses Fenster auf statt des Spiels. Dein Spielfenster bleibt unverändert: Dort siehst du deine echte Rolle, alle Knöpfe und alle Hinweise wie immer.
 
 Diese Mod steht in keiner Verbindung zu Innersloth LLC. Among Us und zugehörige Materialien gehören Innersloth LLC.

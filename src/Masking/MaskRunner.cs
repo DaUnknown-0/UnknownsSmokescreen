@@ -122,7 +122,6 @@ public class MaskRunner : MonoBehaviour
         bool patchNotes = PatchNotes.Scan(safe);
         // Offenes Einstellungsmenü dieser Mod: es ist Teil des fertigen Spielbilds. Der öffentliche Durchgang zeichnet es
         // nicht, der Stream läuft also weiter, und die Vorschau im Menü zeigt etwas.
-        PrivateRegistry.Watch();
         bool copy = safe && !patchNotes && !PrivateRegistry.AnyDrawn();
         OnlyForMenu = copy && SmokescreenGui.Open;
         if (copy && !OnlyForMenu)
